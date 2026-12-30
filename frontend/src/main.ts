@@ -18,8 +18,9 @@ import {
   shiftMonthAnchor,
 } from './ethcal';
 import { icons } from './icons';
+import { morph } from './morph';
 import { animateChanges, capture, crossfade, type MotionKeys } from './motion';
-import { getState, setPrefs, setState, subscribe } from './state';
+import { clampSidebarWidth, getState, setPrefs, setState, subscribe, type AppState } from './state';
 import type {
   CalendarSidePanel,
   CalendarSystem,
@@ -27,12 +28,14 @@ import type {
   Settings,
   SidePanelAddMode,
   Task,
+  TaskInput,
   TaskSort,
   Toast,
   ViewName,
 } from './types';
-import { addDays, diffDays, sortTaskList, taskEndDate } from './utils/date';
-import { escapeHtml } from './utils/dom';
+import { addDays, diffDays, localTodayISO, sortTaskList, taskEndDate } from './utils/date';
+import { escapeHtml, fromDatetimeLocalValue } from './utils/dom';
+import { parseSmartDate, type SmartDate } from './utils/smart-date';
 
 const rootEl = document.getElementById('app') as HTMLElement;
 let searchDebounceTimer: number | null = null;
@@ -109,43 +112,35 @@ async function refreshActiveView(): Promise<void> {
   const st = getState();
   try {
     const [allTasks, lists, overdue] = await Promise.all([api.getAllTasks(), api.getLists(), api.getOverdueTasks()]);
-    const common = { allTasks, lists, overdueTasks: overdue, overdueCount: overdue.length };
+    let next: Partial<AppState> = { allTasks, lists, overdueTasks: overdue, overdueCount: overdue.length };
 
     if (st.view === 'today') {
       const [tasks, stats] = await Promise.all([api.getTasksForDay(st.today), api.getDayStats(st.today)]);
-      setState({ ...common, tasks, todayTasks: tasks, stats });
+      next = { ...next, tasks, todayTasks: tasks, stats };
     } else if (st.view === 'home' || st.view === 'calendar') {
       const grid = getMonthGrid(st.calendarAnchor, st.settings.calendar_system, st.settings.week_starts_on, st.today);
       const [calendarTasks, todayTasks] = await Promise.all([
         api.getTasksForRange(grid.rangeStartISO, grid.rangeEndISO),
         api.getTasksForDay(st.today),
       ]);
-      setState({ ...common, calendarTasks, todayTasks });
+      next = { ...next, calendarTasks, todayTasks };
     } else if (st.view === 'search') {
-      const searchResults = st.searchQuery.trim() ? await api.searchTasks(st.searchQuery) : [];
-      setState({ ...common, searchResults });
+      next = { ...next, searchResults: st.searchQuery.trim() ? await api.searchTasks(st.searchQuery) : [] };
     } else if (st.view === 'settings') {
-      const appInfo = await api.getAppInfo();
-      setState({ ...common, appInfo });
-    } else {
-      setState(common);
+      next = { ...next, appInfo: await api.getAppInfo() };
     }
 
-    // Keep open drawer task synced if it still exists
-    const openId = getState().selectedTaskId;
-    if (openId) {
-      const updated = findTaskInState(openId);
-      if (updated) {
-        setState({ selectedTask: updated });
-      }
-    }
+    // One render for everything, including the open drawer's task
+    setState((curr) => {
+      const open = curr.selectedTaskId ? findTaskInState(curr.selectedTaskId, { ...curr, ...next }) : null;
+      return open ? { ...next, selectedTask: open } : next;
+    });
   } catch (err) {
     showError(err);
   }
 }
 
-function findTaskInState(id: string): Task | null {
-  const st = getState();
+function findTaskInState(id: string, st: AppState = getState()): Task | null {
   const pools = [
     st.allTasks,
     st.calendarTasks,
@@ -215,18 +210,20 @@ function renderTasksPage(): string {
   const title = list
     ? `<input type="text" class="view-title list-title-input" data-action="rename-list" data-list-id="${escapeHtml(list.id)}" value="${escapeHtml(list.name)}" aria-label="List name" title="Click to rename" maxlength="80" autocomplete="off" />`
     : '<h1 class="view-title">Task List</h1>';
-  const extra = list
-    ? `<button type="button" class="btn btn-danger-ghost btn-sm" data-action="delete-list" data-list-id="${escapeHtml(list.id)}">${icons.trash}<span>Delete list</span></button>`
-    : st.overdueCount > 0
+  const extra =
+    !list && st.overdueCount > 0
       ? `<button type="button" class="btn btn-danger-ghost btn-sm" data-nav="overdue">${icons.overdue}<span>${st.overdueCount} overdue</span></button>`
       : '';
+  const deleteList = list
+    ? ` · <button type="button" class="text-btn" data-action="delete-list" data-list-id="${escapeHtml(list.id)}">Delete list</button>`
+    : '';
 
   return `
     <div class="view-container">
       <header class="view-header">
         <div class="view-heading">
           ${title}
-          <p class="view-subtitle">${open} open · ${tasks.length - open} done</p>
+          <p class="view-subtitle">${open} open · ${tasks.length - open} done${deleteList}</p>
         </div>
         <div class="header-controls">
           ${extra}
@@ -252,6 +249,7 @@ function renderTasksPage(): string {
         allowReorder: st.taskSort === 'manual',
         showDateAlways: true,
         listId: list ? `list-${list.id}` : 'tasks',
+        showFinished: st.showFinished,
         lists: list ? undefined : st.lists,
         expandedSubtaskTaskIds: st.expandedSubtaskTaskIds,
         emptyTitle: list ? 'This list is empty' : 'No tasks yet',
@@ -295,6 +293,7 @@ function renderMainContent(): string {
           calendarSystem: settings.calendar_system,
           showSecondaryCalendar: settings.show_secondary_calendar,
           listId: 'today',
+          showFinished: st.showFinished,
           lists: st.lists,
           expandedSubtaskTaskIds: st.expandedSubtaskTaskIds,
           emptyTitle: 'Clear day ahead',
@@ -319,9 +318,11 @@ function renderMainContent(): string {
       showPanelToggles: st.view === 'home',
       sidePanel: st.view === 'home' ? st.calendarSidePanel : null,
       sidePanelAddMode: st.sidePanelAddMode,
+      showFinished: st.showFinished,
       expandedSubtaskTaskIds: st.expandedSubtaskTaskIds,
       quickAddDate: st.calendarQuickAddDate,
       colWidths: st.calColWidths,
+      zoom: st.calZoom,
       taskSort: st.taskSort,
       lists: st.lists,
       sideListFilter: st.sideListFilter,
@@ -413,6 +414,7 @@ function renderSearchResultsHtml(): string {
     calendarSystem: st.settings.calendar_system,
     showSecondaryCalendar: st.settings.show_secondary_calendar,
     allowReorder: false,
+    mixFinished: true,
     showDateAlways: true,
     expandedSubtaskTaskIds: st.expandedSubtaskTaskIds,
     emptyTitle: 'No matching tasks',
@@ -421,19 +423,23 @@ function renderSearchResultsHtml(): string {
 }
 
 function renderToasts(): string {
-  const { toasts } = getState();
-  if (toasts.length === 0) return '';
+  const all = getState().toasts;
+  if (all.length === 0) return '';
+  // Only the newest undo shows; older ones reappear once it is used or closed.
+  const newestUndo = all.filter((t) => t.undo).pop();
+  const toasts = all.filter((t) => !t.undo || t === newestUndo);
   return `
     <div class="toast-stack" aria-live="polite">
       ${toasts
         .map(
           (t) => `
-        <div class="toast toast-${t.kind}" data-toast-id="${escapeHtml(t.id)}">
+        <div class="toast toast-${t.kind}${t.undo ? ' toast-undo' : ''}" data-toast-id="${escapeHtml(t.id)}">
           <div class="toast-top">
-            <div>
+            <div class="toast-text">
               <div class="toast-title">${escapeHtml(t.title)}</div>
               ${t.detail ? `<div class="toast-detail">${escapeHtml(t.detail)}</div>` : ''}
             </div>
+            ${t.undo ? `<button type="button" class="text-btn" data-action="undo-delete" data-toast-id="${escapeHtml(t.id)}">Undo</button>` : ''}
             <button type="button" class="icon-btn" data-action="dismiss-toast" data-toast-id="${escapeHtml(t.id)}" aria-label="Dismiss">${icons.close}</button>
           </div>
           ${
@@ -465,30 +471,8 @@ function render(): void {
     panel: st.calendarSidePanel ?? '',
   };
 
-  // Preserve scroll positions across re-renders
-  const prevMainScroll =
-    keys.view === renderedKeys.view ? rootEl.querySelector<HTMLElement>('.main-pane')?.scrollTop ?? 0 : 0;
-  const prevDrawerScroll = rootEl.querySelector<HTMLElement>('.task-drawer')?.scrollTop ?? 0;
-  const prevCalBody = rootEl.querySelector<HTMLElement>('.cal-body');
-  const prevCalScroll = { top: prevCalBody?.scrollTop ?? 0, left: prevCalBody?.scrollLeft ?? 0 };
-  const prevSidebarScroll = rootEl.querySelector<HTMLElement>('.sidebar-nav')?.scrollTop ?? 0;
-  const prevSideScroll = rootEl.querySelector<HTMLElement>('.cal-side-body')?.scrollTop ?? 0;
-
-  // Preserve active input focus & cursor position across re-renders
-  const activeEl = document.activeElement as HTMLElement | null;
-  const searchFocused = activeEl?.id === 'search-input';
-  const searchCursor = searchFocused ? (activeEl as HTMLInputElement).selectionStart : null;
-  const calInlineFocused = activeEl?.classList?.contains('cal-inline-input') ?? false;
-  const sideAddFocused = activeEl?.id === 'side-panel-add-input';
-  const newListFocused = activeEl?.id === 'new-list-input';
-  const drawerSubFocused = activeEl?.id === 'drawer-subtask-input';
-  const inlineSubAddTaskId =
-    activeEl && activeEl.classList.contains('subtask-add-input') && activeEl.id !== 'drawer-subtask-input'
-      ? activeEl.dataset.taskId ?? null
-      : null;
-
-  rootEl.innerHTML = `
-    <div class="app-shell${st.sidebarHidden ? ' is-sidebar-hidden' : ''}">
+  morph(rootEl, `
+    <div class="app-shell${st.sidebarHidden ? ' is-sidebar-hidden' : ''}" style="${st.sidebarWidth ? `--sidebar-user: ${st.sidebarWidth}px` : ''}">
       ${st.sidebarHidden ? `<button type="button" class="icon-btn sidebar-show-btn" data-action="toggle-sidebar" title="Show sidebar (B)" aria-label="Show sidebar">${icons.panel}</button>` : renderSidebar({
         view: st.view,
         lists: st.lists,
@@ -499,7 +483,7 @@ function render(): void {
         theme: st.settings.theme,
         resolvedTheme: resolved,
       })}
-      <main class="main-pane${isCalendarView() ? ' is-calendar' : ''}">
+      <main class="main-pane${isCalendarView() ? ' is-calendar' : ''}" data-key="${escapeHtml(keys.view)}">
         ${renderMainContent()}
       </main>
     </div>
@@ -515,20 +499,7 @@ function render(): void {
         : ''
     }
     ${renderToasts()}
-  `;
-
-  // Restore scroll positions
-  const calBody = rootEl.querySelector<HTMLElement>('.cal-body');
-  if (calBody) calBody.scrollTo(prevCalScroll);
-  const sidebarNav = rootEl.querySelector<HTMLElement>('.sidebar-nav');
-  if (sidebarNav) sidebarNav.scrollTop = prevSidebarScroll;
-  const sideBody = rootEl.querySelector<HTMLElement>('.cal-side-body');
-  if (sideBody && prevSideScroll > 0) sideBody.scrollTop = prevSideScroll;
-
-  const mainPane = rootEl.querySelector<HTMLElement>('.main-pane');
-  if (mainPane) mainPane.scrollTop = prevMainScroll;
-  const drawer = rootEl.querySelector<HTMLElement>('.task-drawer');
-  if (drawer) drawer.scrollTop = prevDrawerScroll;
+  `);
 
   animateChanges(rootEl, keys, before);
   renderedKeys = keys;
@@ -542,31 +513,62 @@ function render(): void {
     }
   });
 
-  if (searchFocused) {
-    const input = document.getElementById('search-input') as HTMLInputElement | null;
-    if (input) {
-      input.focus();
-      if (searchCursor !== null) {
-        input.setSelectionRange(searchCursor, searchCursor);
-      }
-    }
-  } else if (newListFocused) {
-    document.getElementById('new-list-input')?.focus();
-  } else if (drawerSubFocused) {
-    document.getElementById('drawer-subtask-input')?.focus();
-  } else if (inlineSubAddTaskId) {
-    rootEl
-      .querySelector<HTMLInputElement>(`.subtask-add-input[data-task-id="${inlineSubAddTaskId}"]`)
-      ?.focus();
-  } else if (sideAddFocused) {
-    document.getElementById('side-panel-add-input')?.focus();
-  } else if (
-    st.calendarQuickAddDate &&
-    (calInlineFocused || !activeEl || activeEl === document.body || activeEl.classList.contains('cal-cell-bg'))
-  ) {
-    const inlineInput = rootEl.querySelector<HTMLInputElement>('.cal-inline-input');
-    if (inlineInput) inlineInput.focus();
+  if (st.calendarQuickAddDate && (!document.activeElement || document.activeElement === document.body)) {
+    rootEl.querySelector<HTMLInputElement>('.cal-inline-input')?.focus();
   }
+}
+
+// ---------------------------------------------------------------------------
+// Smart typing: "Call Abel tomorrow 3pm" sets the date and the reminder
+// ---------------------------------------------------------------------------
+function readSmartDate(input: HTMLInputElement, base: string): SmartDate | null {
+  if (input.dataset.plainText) return null;
+  const now = new Date();
+  const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  return parseSmartDate(input.value, localTodayISO(), base, time);
+}
+
+/** The date a new task gets when its title names none. */
+function smartBaseDate(input: HTMLInputElement): string {
+  if (input.dataset.calInlineDate) return input.dataset.calInlineDate;
+  const st = getState();
+  if (input.id === 'side-panel-add-input') {
+    return st.calendarSidePanel === 'today' || st.sidePanelAddMode === 'today' ? st.today : '';
+  }
+  return input.form?.querySelector<HTMLInputElement>('input[name="start_date"]')?.value ?? '';
+}
+
+function applySmartDate(task: TaskInput, titleInput: HTMLInputElement): TaskInput {
+  const smart = readSmartDate(titleInput, smartBaseDate(titleInput));
+  if (!smart) return task;
+  return {
+    ...task,
+    title: smart.title,
+    start_date: smart.date,
+    end_date: task.date_type === 'range' ? (task.end_date && task.end_date > smart.date ? task.end_date : smart.date) : null,
+    reminder_at: smart.time ? fromDatetimeLocalValue(`${smart.date}T${smart.time}`) : task.reminder_at,
+  };
+}
+
+function updateSmartHint(input: HTMLInputElement): void {
+  const hint = input.closest('form, .cal-inline-add')?.querySelector<HTMLElement>('.smart-hint');
+  if (!hint) return;
+  if (!input.value.trim()) delete input.dataset.plainText;
+  const smart = readSmartDate(input, smartBaseDate(input));
+  hint.hidden = !smart;
+  if (!smart) return;
+  const { calendar_system, show_secondary_calendar } = getState().settings;
+  const day = formatDisplayDate(smart.date, calendar_system, show_secondary_calendar);
+  const time = smart.time
+    ? `, reminder ${new Date(`${smart.date}T${smart.time}`).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+    : '';
+  hint.innerHTML = `<span>${escapeHtml(day + time)}</span>${icons.close}`;
+}
+
+/** Empties an add field after its task was saved. */
+function clearAddInput(input: HTMLInputElement): void {
+  input.value = '';
+  updateSmartHint(input);
 }
 
 // ---------------------------------------------------------------------------
@@ -610,14 +612,7 @@ function clearRangePreview(): void {
 
 // Day column width: drag a weekday header edge, double-click it to go back to automatic
 function measureCalColumns(): number[] {
-  return Array.from(rootEl.querySelectorAll<HTMLElement>('.cal-weekday'), (el) => Math.floor(el.getBoundingClientRect().width));
-}
-
-function scaleCalColumns(factor: number): void {
-  const next = measureCalColumns().map((w) => Math.min(800, Math.max(60, Math.round(w * factor))));
-  const available = rootEl.querySelector<HTMLElement>('.cal-body')?.clientWidth ?? 0;
-  const fits = next.reduce((sum, w) => sum + w, 0) <= available;
-  setPrefs({ calColWidths: fits ? null : next });
+  return Array.from(rootEl.querySelectorAll<HTMLElement>('.cal-weekday'), (el) => Math.floor(el.getBoundingClientRect().width / getState().calZoom));
 }
 
 rootEl.addEventListener('pointerdown', (e) => {
@@ -628,12 +623,13 @@ rootEl.addEventListener('pointerdown', (e) => {
   const col = Number(handle.dataset.col);
   const startX = e.clientX;
   const startWidths = measureCalColumns();
+  const zoom = getState().calZoom;
   let widths: number[] | null = null;
   document.body.classList.add('is-resizing-range');
 
   const onMove = (ev: PointerEvent) => {
-    widths = startWidths.map((w, i) => (i === col ? Math.min(800, Math.max(60, Math.round(w + ev.clientX - startX))) : w));
-    rootEl.querySelector<HTMLElement>('.cal-body')?.setAttribute('style', calColumnVars(widths));
+    widths = startWidths.map((w, i) => (i === col ? Math.min(800, Math.max(60, Math.round(w + (ev.clientX - startX) / zoom))) : w));
+    rootEl.querySelector<HTMLElement>('.cal-body')?.setAttribute('style', calColumnVars(widths, zoom));
   };
   const onEnd = () => {
     window.removeEventListener('pointermove', onMove);
@@ -649,6 +645,49 @@ rootEl.addEventListener('pointerdown', (e) => {
 
 rootEl.addEventListener('dblclick', (e) => {
   if ((e.target as HTMLElement).closest('.cal-col-resize')) setPrefs({ calColWidths: null });
+});
+
+// Sidebar width: drag its right edge or use the arrow keys, double-click to go back to automatic
+function sidebarWidth(): number {
+  return rootEl.querySelector('.sidebar')?.getBoundingClientRect().width ?? 0;
+}
+
+rootEl.addEventListener('pointerdown', (e) => {
+  const handle = (e.target as HTMLElement | null)?.closest<HTMLElement>('.sidebar-resize');
+  if (!handle || e.button !== 0) return;
+  e.preventDefault();
+
+  const startX = e.clientX;
+  const startWidth = sidebarWidth();
+  let width: number | null = null;
+  document.body.classList.add('is-resizing-range');
+
+  const onMove = (ev: PointerEvent) => {
+    width = clampSidebarWidth(startWidth + ev.clientX - startX);
+    rootEl.querySelector<HTMLElement>('.app-shell')?.style.setProperty('--sidebar-user', `${width}px`);
+  };
+  const onEnd = () => {
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onEnd);
+    window.removeEventListener('pointercancel', onEnd);
+    document.body.classList.remove('is-resizing-range');
+    if (width) setPrefs({ sidebarWidth: width });
+  };
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onEnd);
+  window.addEventListener('pointercancel', onEnd);
+});
+
+rootEl.addEventListener('dblclick', (e) => {
+  if ((e.target as HTMLElement).closest('.sidebar-resize')) setPrefs({ sidebarWidth: null });
+});
+
+rootEl.addEventListener('keydown', (e) => {
+  if (!(e.target as HTMLElement).closest('.sidebar-resize')) return;
+  const step = e.key === 'ArrowRight' ? 10 : e.key === 'ArrowLeft' ? -10 : 0;
+  if (!step) return;
+  e.preventDefault();
+  setPrefs({ sidebarWidth: clampSidebarWidth(sidebarWidth() + step) });
 });
 
 // Pointer events for range resize / extending a pill across days
@@ -883,7 +922,8 @@ rootEl.addEventListener('dragend', () => {
 async function handleAddSubtask(taskId: string, input: HTMLInputElement): Promise<void> {
   const title = input.value.trim();
   if (!title) return;
-  input.disabled = true;
+  if (input.readOnly) return;
+  input.readOnly = true;
   try {
     await api.addSubtask(taskId, title);
     input.value = '';
@@ -902,8 +942,9 @@ async function handleAddSubtask(taskId: string, input: HTMLInputElement): Promis
       }
     }, 0);
   } catch (err) {
-    input.disabled = false;
     showError(err);
+  } finally {
+    input.readOnly = false;
   }
 }
 
@@ -948,22 +989,10 @@ rootEl.addEventListener('click', async (e) => {
     quickAddDraftDateType = dt;
     const form = qaDt.closest<HTMLFormElement>('#quick-add-form');
     if (form) {
-      const titleInput = form.querySelector<HTMLInputElement>('input[name="title"]');
-      const noteInput = form.querySelector<HTMLInputElement>('input[name="note"]');
-      const startInput = form.querySelector<HTMLInputElement>('input[name="start_date"]');
-      const prevTitle = titleInput?.value ?? '';
-      const prevNote = noteInput?.value ?? '';
-      quickAddDraftDate = startInput?.value ?? getState().today;
+      quickAddDraftDate = form.querySelector<HTMLInputElement>('input[name="start_date"]')?.value ?? null;
+      if (dt === 'range' && !quickAddDraftDate) quickAddDraftDate = getState().today;
       quickAddDraftListId = form.querySelector<HTMLSelectElement>('select[name="list_id"]')?.value ?? null;
       render();
-      const newForm = document.getElementById('quick-add-form') as HTMLFormElement | null;
-      if (newForm) {
-        const nt = newForm.querySelector<HTMLInputElement>('input[name="title"]');
-        const nn = newForm.querySelector<HTMLInputElement>('input[name="note"]');
-        if (nt) nt.value = prevTitle;
-        if (nn) nn.value = prevNote;
-        nt?.focus();
-      }
     }
     return;
   }
@@ -1071,6 +1100,38 @@ rootEl.addEventListener('click', async (e) => {
       return;
     }
 
+    if (action === 'toggle-finished') {
+      setState((curr) => ({ showFinished: !curr.showFinished }));
+      return;
+    }
+
+    if (action === 'toggle-quick-details') {
+      setQuickDetails(Boolean(document.getElementById('quick-add-details')?.hidden));
+      return;
+    }
+
+    if (action === 'ignore-smart') {
+      const input = actionEl.closest('form, .cal-inline-add')?.querySelector<HTMLInputElement>('input[type="text"]');
+      if (!input) return;
+      input.dataset.plainText = '1';
+      updateSmartHint(input);
+      input.focus();
+      return;
+    }
+
+    if (action === 'undo-delete') {
+      const toast = getState().toasts.find((t) => t.id === actionEl.dataset.toastId);
+      if (!toast?.undo) return;
+      dismissToast(toast.id);
+      try {
+        await (toast.undo.kind === 'task' ? api.restoreTask(toast.undo.id) : api.restoreSubtask(toast.undo.id));
+        await refreshActiveView();
+      } catch (err) {
+        showError(err);
+      }
+      return;
+    }
+
     if (action === 'new-list') {
       setState({ addingList: true });
       document.getElementById('new-list-input')?.focus();
@@ -1094,13 +1155,14 @@ rootEl.addEventListener('click', async (e) => {
       return;
     }
 
-    if (action === 'cal-wider' || action === 'cal-narrower') {
-      scaleCalColumns(action === 'cal-wider' ? 1.25 : 0.8);
+    if (action === 'cal-bigger' || action === 'cal-smaller') {
+      const next = getState().calZoom + (action === 'cal-bigger' ? 0.1 : -0.1);
+      setPrefs({ calZoom: Math.min(2, Math.max(0.7, Math.round(next * 10) / 10)) });
       return;
     }
 
     if (action === 'cal-fit') {
-      setPrefs({ calColWidths: null });
+      setPrefs({ calColWidths: null, calZoom: 1 });
       return;
     }
 
@@ -1209,8 +1271,10 @@ rootEl.addEventListener('click', async (e) => {
       const subId = actionEl.dataset.subtaskId;
       if (!subId) return;
       try {
+        const title = getState().allTasks.flatMap((t) => t.subtasks).find((s) => s.id === subId)?.title;
         await api.deleteSubtask(subId);
         await refreshActiveView();
+        pushToast({ kind: 'info', title: 'Subtask deleted', detail: title, undo: { kind: 'subtask', id: subId } }, 8000);
       } catch (err) {
         showError(err);
       }
@@ -1232,26 +1296,14 @@ rootEl.addEventListener('click', async (e) => {
       if (suppressNextCalendarClick) return;
       const id = actionEl.dataset.taskId;
       if (!id) return;
-      const task = findTaskInState(id);
-      if (task) {
-        setState({ selectedTaskId: task.id, selectedTask: task, calendarQuickAddDate: null });
-      }
+      openTask(id);
       return;
     }
 
     if (action === 'delete-task') {
       e.stopPropagation();
       const id = actionEl.dataset.taskId;
-      if (!id) return;
-      try {
-        await api.deleteTask(id);
-        if (getState().selectedTaskId === id) {
-          setState({ selectedTaskId: null, selectedTask: null });
-        }
-        await refreshActiveView();
-      } catch (err) {
-        showError(err);
-      }
+      if (id) await removeTask(id);
       return;
     }
 
@@ -1318,6 +1370,22 @@ rootEl.addEventListener('click', async (e) => {
         a.remove();
         URL.revokeObjectURL(url);
         pushToast({ kind: 'info', title: 'Backup exported', detail: 'Saved as JSON file.' });
+      } catch (err) {
+        showError(err);
+      }
+      return;
+    }
+
+    if (action === 'import-backup') {
+      try {
+        const added = await api.importBackupJSON();
+        if (added < 0) return;
+        await refreshActiveView();
+        pushToast({
+          kind: 'info',
+          title: added === 0 ? 'Nothing to restore' : `${added} ${added === 1 ? 'task' : 'tasks'} restored`,
+          detail: added === 0 ? 'Every task in this backup is already here.' : undefined,
+        });
       } catch (err) {
         showError(err);
       }
@@ -1428,7 +1496,11 @@ rootEl.addEventListener('submit', async (e) => {
       return;
     }
     try {
-      await api.createTask(input);
+      const titleInput = form.querySelector<HTMLInputElement>('input[name="title"]')!;
+      await api.createTask(applySmartDate(input, titleInput));
+      form.reset();
+      clearAddInput(titleInput);
+      quickAddDraftDateType = 'specific';
       quickAddDraftDate = null;
       quickAddDraftListId = input.list_id;
       await refreshActiveView();
@@ -1443,25 +1515,24 @@ rootEl.addEventListener('submit', async (e) => {
     e.preventDefault();
     const titleInput = form.querySelector<HTMLInputElement>('input[name="title"]');
     const title = titleInput?.value.trim() ?? '';
-    if (!title) {
+    if (!titleInput || !title) {
       titleInput?.focus();
       return;
     }
     const st = getState();
-    const startDate =
-      st.calendarSidePanel === 'today' || st.sidePanelAddMode === 'today' ? st.today : '';
     try {
-      await api.createTask({
+      await api.createTask(applySmartDate({
         title,
         note: '',
         date_type: 'specific',
-        start_date: startDate,
+        start_date: smartBaseDate(titleInput),
         end_date: null,
         priority: 'medium',
         recurrence: 'none',
         reminder_at: null,
         list_id: st.fastAddListId,
-      });
+      }, titleInput));
+      clearAddInput(titleInput);
       await refreshActiveView();
       document.getElementById('side-panel-add-input')?.focus();
     } catch (err) {
@@ -1501,9 +1572,14 @@ rootEl.addEventListener('submit', async (e) => {
   }
 });
 
-// Live search (mutate without re-rendering #search-input so IME / Amharic typing is never interrupted)
+// Live search and smart typing. Rendering leaves the field being typed in alone, so IME / Amharic typing is not interrupted.
 rootEl.addEventListener('input', (e) => {
   const target = e.target as HTMLInputElement;
+  if (target.matches('#quick-add-form input, #side-panel-add-input, .cal-inline-input')) {
+    const title = target.closest('form, .cal-inline-add')?.querySelector<HTMLInputElement>('input[type="text"]');
+    if (title) updateSmartHint(title);
+    return;
+  }
   if (target.id === 'search-input') {
     const query = target.value;
     const st = getState();
@@ -1512,14 +1588,7 @@ rootEl.addEventListener('input', (e) => {
     searchDebounceTimer = window.setTimeout(async () => {
       try {
         const results = query.trim() ? await api.searchTasks(query) : [];
-        const curr = getState();
-        if (curr.searchQuery === query) {
-          curr.searchResults = results;
-          const wrap = document.getElementById('search-results-wrap');
-          if (wrap) {
-            wrap.innerHTML = renderSearchResultsHtml();
-          }
-        }
+        if (getState().searchQuery === query) setState({ searchResults: results });
       } catch (err) {
         showError(err);
       }
@@ -1549,6 +1618,7 @@ rootEl.addEventListener('change', async (e) => {
   if (action === 'rename-list' && target.dataset.listId) {
     try {
       if (target.value.trim()) await api.renameList(target.dataset.listId, target.value);
+      else target.value = target.defaultValue;
       await refreshActiveView();
     } catch (err) {
       showError(err);
@@ -1580,9 +1650,60 @@ rootEl.addEventListener('change', async (e) => {
   }
 });
 
+function openTask(id: string): void {
+  const task = findTaskInState(id);
+  if (task) setState({ selectedTaskId: task.id, selectedTask: task, calendarQuickAddDate: null });
+}
+
+async function removeTask(id: string): Promise<void> {
+  try {
+    const title = findTaskInState(id)?.title;
+    await api.deleteTask(id);
+    if (getState().selectedTaskId === id) {
+      setState({ selectedTaskId: null, selectedTask: null });
+    }
+    await refreshActiveView();
+    pushToast({ kind: 'info', title: 'Task deleted', detail: title, undo: { kind: 'task', id } }, 8000);
+  } catch (err) {
+    showError(err);
+  }
+}
+
+// Right-click on a task opens its details. Text fields keep their own menu for paste.
+rootEl.addEventListener('contextmenu', (e) => {
+  const target = e.target as HTMLElement;
+  if (target.closest('input, textarea')) return;
+  const id = target.closest<HTMLElement>('.cal-pill, .cal-range-bar, .task-row')?.dataset.taskId;
+  if (!id) return;
+  e.preventDefault();
+  openTask(id);
+});
+
+function setQuickDetails(open: boolean): void {
+  const details = document.getElementById('quick-add-details');
+  if (!details) return;
+  details.hidden = !open;
+  rootEl.querySelector('.quick-add-more')?.setAttribute('aria-expanded', String(open));
+}
+
 // Inline subtask & calendar fast-add key handling
 rootEl.addEventListener('keydown', async (e) => {
   const target = e.target as HTMLInputElement;
+
+  // Tab in the add box opens the details at the date; Escape there goes back to the title
+  if (target.id === 'quick-add-input' && e.key === 'Tab' && !e.shiftKey && !e.ctrlKey && !e.altKey) {
+    e.preventDefault();
+    setQuickDetails(true);
+    target.form?.querySelector<HTMLInputElement>('input[name="start_date"]')?.focus();
+    return;
+  }
+  if (e.key === 'Escape' && target.closest('#quick-add-details')) {
+    e.preventDefault();
+    e.stopPropagation();
+    setQuickDetails(false);
+    document.getElementById('quick-add-input')?.focus();
+    return;
+  }
 
   // Subtask rapid-add input (in list OR drawer)
   if (target.classList.contains('subtask-add-input')) {
@@ -1626,14 +1747,15 @@ rootEl.addEventListener('keydown', async (e) => {
   if (e.key === 'Enter') {
     e.preventDefault();
     e.stopPropagation();
+    if (target.readOnly) return;
     const title = target.value.trim();
     if (!title) {
       setState({ calendarQuickAddDate: null });
       return;
     }
-    target.disabled = true;
+    target.readOnly = true;
     try {
-      await api.createTask({
+      await api.createTask(applySmartDate({
         title,
         note: '',
         date_type: 'specific',
@@ -1643,7 +1765,8 @@ rootEl.addEventListener('keydown', async (e) => {
         recurrence: 'none',
         reminder_at: null,
         list_id: getState().fastAddListId,
-      });
+      }, target));
+      clearAddInput(target);
       // Keep focus on the same day for effortless rapid adding
       await refreshActiveView();
       setState({ calendarQuickAddDate: date });
@@ -1652,8 +1775,9 @@ rootEl.addEventListener('keydown', async (e) => {
         nextInput?.focus();
       }, 0);
     } catch (err) {
-      target.disabled = false;
       showError(err);
+    } finally {
+      target.readOnly = false;
     }
   }
 });
@@ -1698,6 +1822,16 @@ window.addEventListener('keydown', async (e) => {
   }
 
   if (inEditable || e.ctrlKey || e.metaKey || e.altKey) return;
+
+  if (e.key === 'Delete') {
+    // The open task, or the one that has focus. Holding the key must not delete several.
+    if (e.repeat || target?.closest('[data-subtask-id]')) return;
+    const id = getState().selectedTaskId ?? target?.closest<HTMLElement>('.cal-pill, .cal-range-bar, .task-row')?.dataset.taskId;
+    if (!id) return;
+    e.preventDefault();
+    await removeTask(id);
+    return;
+  }
 
   const viewKeys: Record<string, ViewName> = { '1': 'home', '2': 'tasks', '3': 'today', '4': 'calendar' };
   if (viewKeys[e.key]) {
@@ -1771,10 +1905,20 @@ async function bootstrap(): Promise<void> {
         0
       );
     });
+    await api.startReminders();
   } catch (err) {
     render();
     showError(err);
   }
 }
+
+// The date moves on while the app stays open, or after the computer wakes up
+window.setInterval(() => {
+  const today = localTodayISO();
+  const st = getState();
+  if (!st.ready || st.today === today) return;
+  setState({ today, calendarAnchor: st.calendarAnchor === st.today ? today : st.calendarAnchor });
+  void refreshActiveView();
+}, 30_000);
 
 void bootstrap();
