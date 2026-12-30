@@ -17,14 +17,13 @@ interface NavItem {
   id: ViewName;
   label: string;
   icon: string;
-  shortcut: string;
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { id: 'home', label: 'Home', icon: icons.home, shortcut: '1' },
-  { id: 'tasks', label: 'Task List', icon: icons.list, shortcut: '2' },
-  { id: 'today', label: 'Today', icon: icons.today, shortcut: '3' },
-  { id: 'calendar', label: 'Calendar', icon: icons.calendar, shortcut: '4' },
+  { id: 'home', label: 'Home', icon: icons.home },
+  { id: 'tasks', label: 'Task List', icon: icons.list },
+  { id: 'today', label: 'Today', icon: icons.today },
+  { id: 'calendar', label: 'Calendar', icon: icons.calendar },
 ];
 
 export function renderSidebar(props: SidebarProps): string {
@@ -39,7 +38,6 @@ export function renderSidebar(props: SidebarProps): string {
       >
         <span class="nav-icon">${item.icon}</span>
         <span class="nav-label">${item.label}</span>
-        <kbd class="nav-kbd">${item.shortcut}</kbd>
       </button>
     `;
   }).join('');
@@ -80,6 +78,7 @@ export function renderSidebar(props: SidebarProps): string {
 
   return `
     <aside class="sidebar" aria-label="Primary navigation">
+      <div class="sidebar-resize" role="separator" aria-orientation="vertical" aria-label="Sidebar width" tabindex="0" title="Drag to change the width. Double-click to reset."></div>
       <div class="sidebar-brand">
         ${logo}
         <span class="brand-name">Todo Calendar</span>
