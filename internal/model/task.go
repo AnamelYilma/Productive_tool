@@ -45,7 +45,8 @@ type Task struct {
 	ReminderSent  bool      `json:"reminder_sent"`
 	SortOrder     int       `json:"sort_order"`
 	ParentRecurID string    `json:"parent_recur_id"`
-	ListID        string    `json:"list_id"` // user list; "" when in no list
+	ListID        string    `json:"list_id"`   // user list; "" when in no list
+	RecurDay      int       `json:"recur_day"` // day of month a repeat aims for; 0 = start_date's day
 	CreatedAt     string    `json:"created_at"`
 	UpdatedAt     string    `json:"updated_at"`
 	DeletedAt     string    `json:"deleted_at"`
