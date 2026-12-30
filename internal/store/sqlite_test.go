@@ -500,7 +500,7 @@ func TestSearchRemindersSettingsAndExport(t *testing.T) {
 	if err := json.Unmarshal(raw, &exported); err != nil {
 		t.Fatalf("unmarshal export JSON: %v", err)
 	}
-	if exported.Version != "3" || exported.ExportedAt == "" || len(exported.Tasks) != 2 || exported.Subtasks == nil {
+	if exported.Version != "4" || exported.ExportedAt == "" || len(exported.Tasks) != 2 || exported.Subtasks == nil {
 		t.Errorf("unexpected export payload: %+v", exported)
 	}
 }
