@@ -20,7 +20,9 @@ export interface AppState {
   calendarSidePanel: CalendarSidePanel;
   sidePanelAddMode: SidePanelAddMode;
   sidebarHidden: boolean;
+  sidebarWidth: number | null; // px; null = automatic
   calColWidths: number[] | null; // minimum px per weekday column; null = automatic
+  calZoom: number; // size of the calendar boxes and text; 1 = fits the window
   taskSort: TaskSort;
   settings: Settings;
   appInfo: AppInfo | null;
@@ -41,6 +43,7 @@ export interface AppState {
   searchResults: Task[];
   stats: Stats;
 
+  showFinished: boolean;
   expandedSubtaskTaskIds: Set<string>;
   selectedTaskId: string | null;
   selectedTask: Task | null;
@@ -65,7 +68,9 @@ const defaultSettings: Settings = {
 const today = localTodayISO();
 
 const PREFS_KEY = 'todo_calendar_ui_v1';
-type UiPrefs = Pick<AppState, 'sidebarHidden' | 'calColWidths' | 'taskSort'>;
+type UiPrefs = Pick<AppState, 'sidebarHidden' | 'sidebarWidth' | 'calColWidths' | 'calZoom' | 'taskSort'>;
+
+export const clampSidebarWidth = (px: number): number => Math.min(400, Math.max(150, Math.round(px)));
 
 function loadPrefs(): UiPrefs {
   let raw: Partial<UiPrefs> = {};
@@ -77,7 +82,9 @@ function loadPrefs(): UiPrefs {
   const w = raw.calColWidths;
   return {
     sidebarHidden: raw.sidebarHidden === true,
+    sidebarWidth: typeof raw.sidebarWidth === 'number' ? clampSidebarWidth(raw.sidebarWidth) : null,
     calColWidths: Array.isArray(w) && w.length === 7 && w.every((n) => Number.isFinite(n) && n > 0) ? w : null,
+    calZoom: typeof raw.calZoom === 'number' && raw.calZoom >= 0.7 && raw.calZoom <= 2 ? raw.calZoom : 1,
     taskSort: raw.taskSort && ['manual', 'date', 'priority', 'name'].includes(raw.taskSort) ? raw.taskSort : 'manual',
   };
 }
@@ -109,6 +116,7 @@ let state: AppState = {
   searchResults: [],
   stats: { done: 0, left: 0, overdue: 0, total: 0 },
 
+  showFinished: false,
   expandedSubtaskTaskIds: new Set<string>(),
   selectedTaskId: null,
   selectedTask: null,
@@ -139,9 +147,9 @@ export function setState(patch: Partial<AppState> | ((curr: AppState) => Partial
 /** Updates layout preferences and remembers them on this device. */
 export function setPrefs(patch: Partial<UiPrefs>): void {
   setState(patch);
-  const { sidebarHidden, calColWidths, taskSort } = state;
+  const { sidebarHidden, sidebarWidth, calColWidths, calZoom, taskSort } = state;
   try {
-    localStorage.setItem(PREFS_KEY, JSON.stringify({ sidebarHidden, calColWidths, taskSort }));
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ sidebarHidden, sidebarWidth, calColWidths, calZoom, taskSort }));
   } catch {
     // layout preferences are optional
   }
