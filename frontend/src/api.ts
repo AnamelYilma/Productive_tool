@@ -10,7 +10,7 @@ import type {
   ToggleResult,
   UserList,
 } from './types';
-import { addDays, isOverdue, localTodayISO, parseISO, daysInGregorianMonth, toISO, taskActiveOnDay, taskEndDate } from './utils/date';
+import { addDays, addGregorianMonths, isOverdue, localTodayISO, taskActiveOnDay, taskEndDate } from './utils/date';
 
 interface WailsAppBindings {
   GetToday(): Promise<string>;
@@ -22,6 +22,8 @@ interface WailsAppBindings {
   CreateTask(input: TaskInput): Promise<Task>;
   UpdateTask(id: string, input: TaskInput): Promise<Task>;
   DeleteTask(id: string): Promise<void>;
+  RestoreTask(id: string): Promise<void>;
+  RestoreSubtask(id: string): Promise<void>;
   ToggleTaskDone(id: string): Promise<ToggleResult>;
   ReorderTasks(ids: string[]): Promise<void>;
   GetLists(): Promise<UserList[]>;
@@ -38,6 +40,8 @@ interface WailsAppBindings {
   SaveSettings(s: Settings): Promise<Settings>;
   GetAppInfo(): Promise<AppInfo>;
   ExportBackupJSON(): Promise<string>;
+  ImportBackupJSON(): Promise<number>;
+  StartReminders(): Promise<void>;
   SyncNow(): Promise<SyncResult>;
   AcknowledgeReminder(id: string): Promise<void>;
 }
@@ -281,22 +285,12 @@ function sortTasks(list: Task[]): Task[] {
 
 function nextOccurrenceDate(iso: string, rec: Task['recurrence']): string | null {
   if (rec === 'none') return null;
-  if (rec === 'daily') return addDays(iso, 1);
-  if (rec === 'weekly') return addDays(iso, 7);
-  const { year, month, day } = parseISO(iso);
-  if (rec === 'monthly') {
-    const total = year * 12 + month; // +1 month
-    const ny = Math.floor(total / 12);
-    const nm = (total % 12) + 1;
-    const nd = Math.min(day, daysInGregorianMonth(ny, nm));
-    return toISO(ny, nm, nd);
+  const today = localTodayISO();
+  for (let i = 1; ; i++) {
+    const next =
+      rec === 'daily' ? addDays(iso, i) : rec === 'weekly' ? addDays(iso, 7 * i) : addGregorianMonths(iso, rec === 'monthly' ? i : 12 * i);
+    if (next >= today) return next;
   }
-  if (rec === 'yearly') {
-    const ny = year + 1;
-    const nd = Math.min(day, daysInGregorianMonth(ny, month));
-    return toISO(ny, month, nd);
-  }
-  return null;
 }
 
 function computeStats(tasks: Task[], todayISO: string): Stats {
@@ -438,6 +432,12 @@ export async function deleteTask(id: string): Promise<void> {
   }
 }
 
+export async function restoreTask(id: string): Promise<void> {
+  const b = wails();
+  if (b) return b.RestoreTask(id);
+  saveDevTasks(loadDevTasks().map((t) => (t.id === id ? { ...t, deleted_at: null } : t)));
+}
+
 export async function toggleTaskDone(id: string): Promise<ToggleResult> {
   const b = wails();
   if (b) {
@@ -474,8 +474,9 @@ export async function toggleTaskDone(id: string): Promise<ToggleResult> {
         nextEnd = addDays(nextStart, Math.max(0, spanDays));
       }
       const maxOrder = tasks.reduce((acc, t) => Math.max(acc, t.sort_order), -1);
+      const nextId = uuid();
       nextTask = {
-        id: uuid(),
+        id: nextId,
         title: target.title,
         note: target.note,
         date_type: target.date_type,
@@ -490,7 +491,7 @@ export async function toggleTaskDone(id: string): Promise<ToggleResult> {
         sort_order: maxOrder + 1,
         parent_recur_id: target.parent_recur_id || target.id,
         list_id: target.list_id,
-        subtasks: [],
+        subtasks: target.subtasks.map((s) => ({ ...s, id: uuid(), task_id: nextId, done: false })),
         created_at: now,
         updated_at: now,
         deleted_at: null,
@@ -618,6 +619,16 @@ export async function updateSubtaskTitle(id: string, title: string): Promise<Sub
   throw new Error('Subtask not found');
 }
 
+let lastDeletedDevSubtask: Subtask | null = null;
+
+export async function restoreSubtask(id: string): Promise<void> {
+  const b = wails();
+  if (b) return b.RestoreSubtask(id);
+  const sub = lastDeletedDevSubtask;
+  if (sub?.id !== id) throw new Error('Subtask not found');
+  saveDevTasks(loadDevTasks().map((t) => (t.id === sub.task_id ? { ...t, subtasks: [...t.subtasks, sub] } : t)));
+}
+
 export async function deleteSubtask(id: string): Promise<void> {
   const b = wails();
   if (b) return b.DeleteSubtask(id);
@@ -625,7 +636,9 @@ export async function deleteSubtask(id: string): Promise<void> {
   const now = new Date().toISOString();
   for (let i = 0; i < tasks.length; i++) {
     const subs = tasks[i].subtasks ?? [];
-    if (subs.some((s) => s.id === id)) {
+    const sub = subs.find((s) => s.id === id);
+    if (sub) {
+      lastDeletedDevSubtask = sub;
       tasks[i] = { ...tasks[i], subtasks: subs.filter((s) => s.id !== id), updated_at: now };
       saveDevTasks(tasks);
       return;
@@ -725,6 +738,13 @@ export async function exportBackupJSON(): Promise<string> {
   );
 }
 
+/** Resolves to the number of tasks added back, or -1 when the file dialog was cancelled. */
+export async function importBackupJSON(): Promise<number> {
+  const b = wails();
+  if (b) return b.ImportBackupJSON();
+  throw new Error('Restoring a backup works in the Windows app.');
+}
+
 export async function syncNow(): Promise<SyncResult> {
   const b = wails();
   if (b) return b.SyncNow();
@@ -746,6 +766,11 @@ export async function acknowledgeReminder(id: string): Promise<void> {
     tasks[idx] = { ...tasks[idx], reminder_sent: true };
     saveDevTasks(tasks);
   }
+}
+
+/** Call after subscribeReminder, so reminders missed while the app was closed are seen. */
+export async function startReminders(): Promise<void> {
+  await wails()?.StartReminders();
 }
 
 export function subscribeReminder(cb: (task: Task) => void): () => void {
