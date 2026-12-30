@@ -1,4 +1,4 @@
-// Each render rebuilds the DOM, so CSS alone cannot animate it. This compares the screen before
+// A render adds, moves and removes elements, which CSS alone cannot animate. This compares the screen before
 // and after a render: moved items slide, new items fade in, unchanged items stay still.
 // Only transform and opacity are animated, which keeps the work off the layout engine.
 
@@ -50,7 +50,8 @@ function play(key: string, el: HTMLElement, frames: Keyframe[], duration: number
 
 function resume(key: string, el: HTMLElement): void {
   const run = running.get(key);
-  if (!run) return;
+  // An element that stayed on the page is still playing its own animation
+  if (!run || el.getAnimations().length > 0) return;
   const elapsed = performance.now() - run.start;
   if (elapsed >= run.duration) {
     running.delete(key);
@@ -86,8 +87,9 @@ function findItems(root: HTMLElement): Map<string, Item> {
   const items = new Map<string, Item>();
   root.querySelectorAll<HTMLElement>('.task-row, .cal-pill, .cal-range-bar, .subtask-row').forEach((el) => {
     const rect = el.getBoundingClientRect();
-    // Subtasks are measured inside their parent, which may be moving itself
-    const parent = el.dataset.subtaskId ? el.closest('.task-row, .task-drawer') : null;
+    // Subtasks are measured inside their parent, which may be moving itself. Calendar tasks are measured
+    // inside their week: when a week moves, its tasks move with it instead of sliding after it.
+    const parent = el.closest(el.dataset.subtaskId ? '.task-row, .task-drawer' : '.cal-week');
     const origin = parent?.getBoundingClientRect();
     const day = el.closest<HTMLElement>('[data-cal-date]')?.dataset.calDate ?? '';
     const place = parent?.classList.contains('task-drawer') ? 'drawer' : day;
@@ -106,7 +108,8 @@ function findChecks(root: HTMLElement): Map<string, HTMLElement> {
 }
 
 function layoutKey(root: HTMLElement, keys: MotionKeys): string {
-  return [keys.view, keys.month, keys.panel, Boolean(root.querySelector('.sidebar'))].join('|');
+  const zoom = root.querySelector<HTMLElement>('.cal-body')?.style.getPropertyValue('--cal-zoom');
+  return [keys.view, keys.month, keys.panel, zoom, Boolean(root.querySelector('.sidebar'))].join('|');
 }
 
 /** Call right before replacing the DOM, with the keys used by the previous render. */
@@ -153,8 +156,9 @@ export function animateChanges(root: HTMLElement, keys: MotionKeys, before: Snap
       continue;
     }
     resume(key, item.el);
-    const dx = old.x - item.x;
-    const dy = old.y - item.y;
+    const zoom = item.el.currentCSSZoom ?? 1;
+    const dx = (old.x - item.x) / zoom;
+    const dy = (old.y - item.y) / zoom;
     if (layoutChanged || running.has(key) || Math.abs(dx) + Math.abs(dy) < 1) continue;
     item.el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 200, easing: EASE });
   }
