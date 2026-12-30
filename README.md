@@ -51,7 +51,8 @@ Soon I will build the mobile version in Kotlin too — fast, small, and easy to 
 - **Fast add:** click an empty space in any day, type the task, and press `Enter`. No popup window.
 - **Move a task:** drag a task to another day.
 - **Connect days into a range:** drag the handle on the right edge of a task across several days to turn it into one continuous bar.
-- **Resize days:** drag the small line beside a weekday name to make that day wider or narrower, or use **−**, **Fit**, and **+** for all days together.
+- **Resize days:** drag the small line beside a weekday name to make that day wider or narrower.
+- **Calendar size:** **−** and **+** make the boxes and text smaller or bigger together. **Fit** puts the whole month back in the window.
 - Multi-day and range tasks stretch across their days in each week row.
 - Switch between **Gregorian** and **Ethiopian** calendars at any time. Both directions are calculated correctly, including Pagume 5/6 and leap years.
 
@@ -61,15 +62,18 @@ Soon I will build the mobile version in Kotlin too — fast, small, and easy to 
 - Priority (**Low**, **Medium**, **High**), a short note, and drag-to-reorder in the task list.
 - **Sub-tasks** inside any task: expand a task or open it to add, check, rename, or delete sub-tasks. A small progress bar shows how many are done.
 - **Repeating tasks:** daily, weekly, monthly, or yearly. The next task keeps its range length, the reminder moves with the task, and sub-tasks come back fresh (unchecked). A monthly repeat returns to its original day (for example, the 31st) after shorter months.
-- **Reminders** appear as a small banner inside the app while it is open.
+- **Reminders** appear as a Windows notification and a banner inside the app. The app must be open or minimized; reminders missed while it was closed appear the next time you open it.
+- **Smart typing:** type `Call Abel tomorrow 3pm` and the date and reminder are filled in. It also reads days (`friday`), dates (`Jan 5`), and `in 2 weeks`. Click the hint under the box to keep the text as it is.
+- **Finished tasks** are folded away under the list. They are **deleted permanently 7 days** after you finish them.
+- **Undo** appears for 8 seconds after you delete a task or sub-task.
 - **Done / Left / Overdue** counts for today.
 
 ### Look, feel, and backup
 
 - **Light / Dark / System** themes. Both use clearly separated surfaces and visible borders, so every cell and button is easy to tell apart. The dark theme is comfortable in low light.
 - Short, smooth animations (about 0.2 seconds) for tasks, pages, and panels. They respect the Windows "Animation effects" setting.
-- **Export a JSON backup** of all tasks, lists, and settings from Settings.
-- Hide or show the sidebar with the panel button or `B`. The app remembers your choice.
+- **Export a JSON backup** of all tasks, lists, and settings from Settings, and **restore** from it. Restoring adds back missing tasks and lists; it does not change tasks you have now, and it does not restore settings.
+- Drag the right edge of the sidebar to make it wider or narrower; double-click the edge to reset it. Hide or show it with the panel button or `B`. The app remembers your choice.
 
 ### Keyboard shortcuts
 
@@ -82,7 +86,10 @@ Soon I will build the mobile version in Kotlin too — fast, small, and easy to 
 | `B` | Hide / show sidebar |
 | `/` | Search |
 | `N` | Quick add (in Calendar, focuses today's cell or the panel add box) |
+| `Tab` | In the add box: open Details and go to the date (`Esc` goes back) |
 | `C` | Switch Gregorian / Ethiopian |
+| `Delete` | Delete the open or focused task (not while typing in a field) |
+| Right-click | Open the details of a task |
 | `Esc` | Cancel an edit or close the task panel |
 
 ## Try It in One Minute
@@ -139,6 +146,7 @@ The first launch can take a few seconds while WebView2 starts. After that, the w
 ```powershell
 go test -count=1 ./internal/...
 go vet ./...
+cd frontend; npm test; cd ..   # needs Node.js 22.18 or newer
 ```
 
 ### Optional: Wails CLI for live development
@@ -181,13 +189,13 @@ go run github.com/tc-hib/go-winres@v0.3.3 make --in build/windows/winres.json --
 
 ## Status and Roadmap
 
-**Working now (Windows v0.1):** calendar and task home, task list, today, custom lists, sub-tasks, repeating tasks, reminders, Gregorian and Ethiopian calendars, drag to move and connect days, backup export, light and dark themes, and keyboard shortcuts.
+**Working now (Windows v0.1):** calendar and task home, task list, today, custom lists, sub-tasks, repeating tasks, reminders, smart typing, Gregorian and Ethiopian calendars, drag to move and connect days, backup export and restore, light and dark themes, and keyboard shortcuts.
 
 **Planned next:**
 
 1. **Cloud sync with Supabase (free plan):** sign in and sync between devices. The schema, row-level security, and keep-alive/backup workflows are already in the repository, but the app does not send data to the cloud yet. **Save & Sync Now** currently only reports that setup is pending.
 2. **Android app in Kotlin:** small, fast, and offering the same features and design.
-3. **Restore from backup inside the app** and other everyday refinements.
+3. Everyday refinements.
 
 The rule for every new feature stays the same: it must be genuinely useful and must not make the app slower, heavier, or harder to understand.
 
