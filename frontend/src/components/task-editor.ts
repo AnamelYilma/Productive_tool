@@ -5,6 +5,9 @@ import { countSubtasks } from '../utils/date';
 import { escapeHtml, fromDatetimeLocalValue, toDatetimeLocalValue } from '../utils/dom';
 import { renderListOptions } from './task-list';
 
+/** Shows the date read from the title while typing; pressing it keeps the title as plain text. */
+export const smartHint = `<button type="button" class="smart-hint" data-action="ignore-smart" title="Keep this as plain text" hidden></button>`;
+
 export interface QuickAddProps {
   defaultDate: string;
   calendarSystem: CalendarSystem;
@@ -24,7 +27,7 @@ export function renderQuickAdd(props: QuickAddProps): string {
   const reminderVal = toDatetimeLocalValue(props.draft?.reminder_at ?? null);
   const startLabel = startDate
     ? formatDisplayDate(startDate, props.calendarSystem, props.showSecondaryCalendar)
-    : 'No date';
+    : '';
 
   return `
     <form class="quick-add" id="quick-add-form" autocomplete="off">
@@ -35,48 +38,58 @@ export function renderQuickAdd(props: QuickAddProps): string {
           name="title"
           type="text"
           class="quick-add-input"
-          placeholder="Add a task and press Enter..."
+          placeholder="Add a task, like Call Abel tomorrow 3pm"
+          aria-label="New task"
           value="${escapeHtml(title)}"
         />
+        <button type="button" class="btn btn-ghost btn-sm quick-add-more" data-action="toggle-quick-details" aria-expanded="false" aria-controls="quick-add-details" title="Press Tab in the add box to open">Details${icons.chevronRight}</button>
         <button type="submit" class="btn btn-primary btn-sm">Add</button>
       </div>
+      ${smartHint}
 
-      <div class="quick-add-options">
-        <div class="segmented" role="group" aria-label="Date type">
-          <button type="button" class="seg-btn${dateType === 'specific' ? ' is-active' : ''}" data-qa-datetype="specific">Specific</button>
-          <button type="button" class="seg-btn${dateType === 'deadline' ? ' is-active' : ''}" data-qa-datetype="deadline">Deadline</button>
-          <button type="button" class="seg-btn${dateType === 'range' ? ' is-active' : ''}" data-qa-datetype="range">Range</button>
+      <div class="quick-add-details" id="quick-add-details" hidden>
+        <div class="field">
+          <span class="field-label">When</span>
+          <div class="segmented" role="group" aria-label="Date type">
+            <button type="button" class="seg-btn${dateType === 'specific' ? ' is-active' : ''}" data-qa-datetype="specific">Day</button>
+            <button type="button" class="seg-btn${dateType === 'deadline' ? ' is-active' : ''}" data-qa-datetype="deadline">Deadline</button>
+            <button type="button" class="seg-btn${dateType === 'range' ? ' is-active' : ''}" data-qa-datetype="range">Range</button>
+          </div>
+          <input type="hidden" name="date_type" value="${dateType}" />
         </div>
 
-        <input type="hidden" name="date_type" value="${dateType}" />
-
-        <label class="chip-field" title="${escapeHtml(startLabel)}">
-          <span class="chip-field-label">${dateType === 'range' ? 'From' : dateType === 'deadline' ? 'Due' : 'Date'}</span>
-          <input type="date" name="start_date" value="${escapeHtml(startDate)}"${dateType === 'range' ? ' required' : ''} />
+        <label class="field" title="${escapeHtml(startLabel)}">
+          <span class="field-label">${dateType === 'range' ? 'From' : dateType === 'deadline' ? 'Due' : 'Date'}</span>
+          <input type="date" name="start_date" class="input" value="${escapeHtml(startDate)}" />
         </label>
 
         ${
           dateType === 'range'
-            ? `<label class="chip-field">
-                <span class="chip-field-label">To</span>
-                <input type="date" name="end_date" value="${escapeHtml(endDate)}" min="${escapeHtml(startDate)}" required />
+            ? `<label class="field">
+                <span class="field-label">To</span>
+                <input type="date" name="end_date" class="input" value="${escapeHtml(endDate)}" />
               </label>`
             : ''
         }
 
-        <label class="chip-field">
-          <span class="chip-field-label">Priority</span>
-          <select name="priority">
+        <label class="field">
+          <span class="field-label">Reminder</span>
+          <input type="datetime-local" name="reminder_at" class="input" value="${escapeHtml(reminderVal)}" />
+        </label>
+
+        <label class="field">
+          <span class="field-label">Priority</span>
+          <select name="priority" class="input">
             <option value="low"${priority === 'low' ? ' selected' : ''}>Low</option>
             <option value="medium"${priority === 'medium' ? ' selected' : ''}>Medium</option>
             <option value="high"${priority === 'high' ? ' selected' : ''}>High</option>
           </select>
         </label>
 
-        <label class="chip-field">
-          <span class="chip-field-label">Repeat</span>
-          <select name="recurrence">
-            <option value="none"${recurrence === 'none' ? ' selected' : ''}>None</option>
+        <label class="field">
+          <span class="field-label">Repeat</span>
+          <select name="recurrence" class="input">
+            <option value="none"${recurrence === 'none' ? ' selected' : ''}>Never</option>
             <option value="daily"${recurrence === 'daily' ? ' selected' : ''}>Daily</option>
             <option value="weekly"${recurrence === 'weekly' ? ' selected' : ''}>Weekly</option>
             <option value="monthly"${recurrence === 'monthly' ? ' selected' : ''}>Monthly</option>
@@ -86,25 +99,17 @@ export function renderQuickAdd(props: QuickAddProps): string {
 
         ${
           props.lists.length > 0
-            ? `<label class="chip-field">
-                <span class="chip-field-label">List</span>
-                <select name="list_id">${renderListOptions(props.lists, props.draft?.list_id ?? '', 'None')}</select>
+            ? `<label class="field">
+                <span class="field-label">List</span>
+                <select name="list_id" class="input">${renderListOptions(props.lists, props.draft?.list_id ?? '', 'No list')}</select>
               </label>`
-            : ''
+            : `<input type="hidden" name="list_id" value="" />`
         }
 
-        <label class="chip-field" title="Reminder date and time">
-          <span class="chip-field-label">${icons.bell}</span>
-          <input type="datetime-local" name="reminder_at" value="${escapeHtml(reminderVal)}" aria-label="Reminder time" />
+        <label class="field quick-add-note">
+          <span class="field-label">Note</span>
+          <input type="text" name="note" class="input" value="${escapeHtml(note)}" />
         </label>
-
-        <input
-          type="text"
-          name="note"
-          class="qa-note-input"
-          placeholder="Short note (optional)"
-          value="${escapeHtml(note)}"
-        />
       </div>
     </form>
   `;
@@ -200,7 +205,7 @@ export function renderTaskDrawer(props: DrawerProps): string {
     .join('');
 
   return `
-    <div class="drawer-backdrop" data-action="close-drawer">
+    <div class="drawer-backdrop" data-action="close-drawer" data-key="${escapeHtml(task.id)}">
       <aside
         class="task-drawer"
         role="dialog"
@@ -353,8 +358,9 @@ export function renderTaskDrawer(props: DrawerProps): string {
           <div class="drawer-footer">
             <button
               type="button"
-              class="btn btn-danger-ghost"
+              class="btn btn-ghost"
               data-action="delete-task"
+              title="Delete task (Delete key)"
               data-task-id="${escapeHtml(task.id)}"
             >
               ${icons.trash}
