@@ -130,6 +130,31 @@ textarea:focus-visible {
   outline-offset: 1px;
 }
 
+/* Slim scrollbars: a 4px bar inside a 10px strip, so it looks small but is still easy to grab */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  min-width: 40px;
+  min-height: 40px;
+  border: 3px solid transparent;
+  border-radius: 5px;
+  background: var(--border-strong) content-box;
+}
+
+::-webkit-scrollbar-thumb:hover,
+::-webkit-scrollbar-thumb:active {
+  border-width: 2px;
+  background-color: var(--text-faint);
+}
+
 .icon {
   display: block;
   flex-shrink: 0;
@@ -148,7 +173,9 @@ textarea:focus-visible {
 
 /* Sidebar */
 .sidebar {
-  width: var(--sidebar-w);
+  position: relative;
+  width: var(--sidebar-user, var(--sidebar-w));
+  max-width: 40vw;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -156,6 +183,32 @@ textarea:focus-visible {
   background: var(--surface-rail);
   border-right: 1px solid var(--border);
   user-select: none;
+}
+
+.sidebar-resize {
+  position: absolute;
+  inset: 0 -4px 0 auto;
+  z-index: 6;
+  width: 9px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.sidebar-resize::after {
+  content: '';
+  position: absolute;
+  inset: 0 3px;
+  background: transparent;
+  transition: background-color 120ms ease;
+}
+
+.sidebar-resize:hover::after,
+.sidebar-resize:focus-visible::after {
+  background: var(--accent);
+}
+
+.sidebar-resize:focus-visible {
+  outline: none;
 }
 
 .sidebar-brand {
@@ -196,6 +249,7 @@ textarea:focus-visible {
 }
 
 .sidebar-hide-btn {
+  flex-shrink: 0;
   margin-left: auto;
 }
 
@@ -660,14 +714,122 @@ textarea:focus-visible {
   color: var(--text-faint);
 }
 
-.quick-add-options {
+.quick-add-more {
+  gap: 3px;
+}
+
+.quick-add-more .icon,
+.finished-toggle .icon {
+  width: 13px;
+  height: 13px;
+  transition: transform 140ms ease;
+}
+
+.quick-add-more[aria-expanded='true'] .icon,
+.finished-toggle[aria-expanded='true'] .icon {
+  transform: rotate(90deg);
+}
+
+.quick-add-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(178px, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+  padding: 12px 0 4px;
+  border-top: 1px solid var(--border);
+}
+
+.quick-add-details .input,
+.quick-add-details .segmented {
+  height: 32px;
+}
+
+.quick-add-details .input {
+  padding: 0 9px;
+  font-size: 13px;
+}
+
+.quick-add-details .seg-btn {
+  flex: 1;
+  padding: 0 6px;
+}
+
+.quick-add-note {
+  grid-column: 1 / -1;
+}
+
+/* Date read from the title while typing */
+.smart-hint {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 5px;
+  max-width: 100%;
+  min-height: 24px;
+  font-size: 12.5px;
+  text-align: left;
+  color: var(--text-muted);
+}
+
+.quick-add .smart-hint {
+  margin: 2px 0 0 26px;
+}
+
+.smart-hint .icon {
+  width: 12px;
+  height: 12px;
+}
+
+.smart-hint:hover {
+  color: var(--text);
+}
+
+.text-btn {
+  color: var(--text-muted);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+}
+
+.text-btn:hover {
+  color: var(--text);
+  text-decoration-color: currentColor;
+}
+
+/* Finished tasks stay closed until asked for */
+.finished {
+  margin-top: 14px;
+}
+
+.finished-toggle {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: 6px;
-  margin-top: 9px;
-  padding-top: 9px;
-  border-top: 1px solid var(--border);
+  min-height: 30px;
+  padding: 0 8px 0 4px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 540;
+  color: var(--text-muted);
+}
+
+.finished-toggle:hover {
+  color: var(--text);
+}
+
+.finished-count {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.finished .task-list {
+  margin-top: 6px;
+}
+
+.finished-note {
+  margin: 8px 0 0 4px;
+  font-size: 12px;
+  color: var(--text-muted);
 }
 
 .chip-field {
@@ -714,22 +876,6 @@ textarea:focus-visible {
 .chip-field input:focus,
 .chip-field select:focus {
   outline: none;
-}
-
-.qa-note-input {
-  flex: 1;
-  min-width: 150px;
-  height: 28px;
-  padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface-elevated);
-  font-size: 12px;
-  color: var(--text);
-}
-
-.qa-note-input::placeholder {
-  color: var(--text-faint);
 }
 
 /* -------------------------------------------------------------------------
@@ -1351,12 +1497,17 @@ textarea:focus-visible {
 }
 
 .cal-grid {
+  --cal-head: 32px;
+  position: relative;
   flex: 1;
   min-width: 0;
   min-height: 0;
+  margin: 12px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
 }
 
 .cal-weekdays {
@@ -1364,6 +1515,7 @@ textarea:focus-visible {
   position: sticky;
   top: 0;
   z-index: 5;
+  height: var(--cal-head);
   min-width: var(--cal-min);
   grid-template-columns: var(--cal-cols);
   border-bottom: 1px solid var(--border);
@@ -1422,16 +1574,29 @@ textarea:focus-visible {
   flex: 1;
   min-height: 0;
   overflow: auto;
+  scrollbar-gutter: stable;
   display: flex;
   flex-direction: column;
   background: var(--bg);
 }
 
+/* Scales boxes and text together; past 100% it outgrows the window and scrolls */
+.cal-zoom {
+  zoom: var(--cal-zoom);
+  flex: 1 0 auto;
+  min-width: max(var(--cal-min), 100% * var(--cal-zoom));
+  min-height: calc(100% * var(--cal-zoom));
+  display: flex;
+  flex-direction: column;
+}
+
+/* Every week gets an equal share of the height, whatever it holds, so adding a task never resizes
+   the other weeks. A week grows only when its own tasks no longer fit. */
 .cal-week {
   position: relative;
-  flex: 1 0 auto;
+  flex: none;
   min-width: var(--cal-min);
-  min-height: clamp(104px, 13vh, 156px);
+  min-height: max(clamp(104px, 13vh, 156px), calc((100% - var(--cal-head)) / var(--cal-weeks)));
   display: flex;
   flex-direction: column;
   border-bottom: 1px solid var(--border);
@@ -1652,7 +1817,7 @@ textarea:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  padding: 0 4px 10px;
+  padding: 0 4px 2px;
   min-width: 0;
   overflow: hidden;
   pointer-events: auto;
@@ -1821,9 +1986,40 @@ textarea:focus-visible {
 }
 
 .cal-inline-add {
+  position: relative;
+}
+
+/* The list picker and date hint float over the grid, so typing does not push the days around */
+.cal-inline-extra {
+  position: absolute;
+  top: calc(100% + 3px);
+  left: 0;
+  right: 0;
   display: flex;
   flex-direction: column;
   gap: 3px;
+}
+
+.cal-week:last-child .cal-inline-extra {
+  top: auto;
+  bottom: calc(100% + 3px);
+}
+
+.cal-week:has(.cal-inline-add) {
+  z-index: 2;
+}
+
+.cal-day-items:has(.cal-inline-add) {
+  overflow: visible;
+}
+
+.cal-inline-extra .smart-hint {
+  align-self: stretch;
+  padding: 3px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--surface-elevated);
+  font-size: 11.5px;
 }
 
 .fast-add-list {
@@ -1838,7 +2034,7 @@ textarea:focus-visible {
   font-size: 12px;
 }
 
-.cal-inline-add .fast-add-list {
+.cal-inline-extra .fast-add-list {
   max-width: none;
   height: 25px;
 }
@@ -1871,8 +2067,8 @@ textarea:focus-visible {
 
 /* Docked Calendar Side Panel */
 .cal-side-panel {
-  width: 344px;
-  flex: 0 0 344px;
+  width: 296px;
+  flex: 0 0 296px;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -2365,6 +2561,38 @@ textarea:focus-visible {
   color: var(--text-muted);
 }
 
+/* Undo is a single slim line */
+.toast-undo {
+  align-self: flex-end;
+  max-width: 100%;
+  padding: 3px 4px 3px 10px;
+  font-size: 12px;
+}
+
+.toast-undo .toast-top {
+  align-items: center;
+}
+
+.toast-undo .toast-text {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.toast-undo .toast-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.toast-undo .icon-btn {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  background: none;
+  border-color: transparent;
+}
+
 .toast-actions {
   display: flex;
   align-items: center;
@@ -2404,8 +2632,8 @@ textarea:focus-visible {
  * ---------------------------------------------------------------------- */
 @media (max-width: 1120px) {
   .cal-side-panel {
-    width: 300px;
-    flex: 0 0 300px;
+    width: 264px;
+    flex: 0 0 264px;
   }
 
   .cal-subheading {
@@ -2429,6 +2657,11 @@ textarea:focus-visible {
     --sidebar-w: 62px;
   }
 
+  .sidebar {
+    width: var(--sidebar-w);
+  }
+
+  .sidebar-resize,
   .brand-name,
   .sidebar-hide-btn,
   .nav-label,
