@@ -18,7 +18,10 @@ import (
 )
 
 const (
-	schemaVersion = "3"
+	schemaVersion = "4"
+
+	// FinishedRetention is how long a finished task is kept before it is permanently deleted.
+	FinishedRetention = 7 * 24 * time.Hour
 
 	settingCalendarSystem        = "calendar_system"
 	settingShowSecondaryCalendar = "show_secondary_calendar"
@@ -29,7 +32,7 @@ const (
 	settingSupabaseUserEmail     = "supabase_user_email"
 
 	taskColumns = `id, title, note, date_type, start_date, end_date, done, completed_at,
-		priority, recurrence, reminder_at, reminder_sent, sort_order, parent_recur_id, list_id,
+		priority, recurrence, reminder_at, reminder_sent, sort_order, parent_recur_id, list_id, recur_day,
 		created_at, updated_at, deleted_at, dirty`
 
 	listColumns = `id, name, sort_order, created_at, updated_at, deleted_at, dirty`
@@ -171,6 +174,17 @@ func (s *Store) migrate() error {
 		}
 	}
 
+	// Databases created before v4 have no recur_day.
+	var hasRecurDay int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('tasks') WHERE name = 'recur_day'`).Scan(&hasRecurDay); err != nil {
+		return fmt.Errorf("inspect tasks columns: %w", err)
+	}
+	if hasRecurDay == 0 {
+		if _, err := s.db.Exec(`ALTER TABLE tasks ADD COLUMN recur_day INTEGER NOT NULL DEFAULT 0`); err != nil {
+			return fmt.Errorf("add tasks.recur_day: %w", err)
+		}
+	}
+
 	if err := s.SetMeta("schema_version", schemaVersion); err != nil {
 		return fmt.Errorf("record schema version: %w", err)
 	}
@@ -270,6 +284,9 @@ func (s *Store) UpdateTask(id string, input model.TaskInput) (*model.Task, error
 	}
 
 	now := time.Now().UTC().Format(time.RFC3339)
+	if input.StartDate != existing.StartDate {
+		existing.RecurDay = 0
+	}
 	existing.Title = input.Title
 	existing.Note = input.Note
 	existing.DateType = input.DateType
@@ -301,11 +318,11 @@ func (s *Store) UpdateTask(id string, input model.TaskInput) (*model.Task, error
 		`UPDATE tasks SET
 			title = ?, note = ?, date_type = ?, start_date = ?, end_date = ?,
 			done = ?, completed_at = ?, priority = ?, recurrence = ?, list_id = ?,
-			reminder_at = ?, reminder_sent = ?, updated_at = ?, dirty = 1
+			reminder_at = ?, reminder_sent = ?, recur_day = ?, updated_at = ?, dirty = 1
 		 WHERE id = ? AND deleted_at = ''`,
 		existing.Title, existing.Note, existing.DateType, existing.StartDate, existing.EndDate,
 		boolToInt(existing.Done), existing.CompletedAt, existing.Priority, existing.Recurrence, existing.ListID,
-		existing.ReminderAt, boolToInt(existing.ReminderSent), existing.UpdatedAt, id,
+		existing.ReminderAt, boolToInt(existing.ReminderSent), existing.RecurDay, existing.UpdatedAt, id,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("update task %s: %w", id, err)
@@ -338,6 +355,15 @@ func (s *Store) MoveTaskDate(id, newStartDate, newEndDate, newDateType string) (
 		return nil, fmt.Errorf("validate task dates: %w", err)
 	}
 
+	// A reminder moves with its task
+	if input.StartDate != existing.StartDate {
+		existing.RecurDay = 0
+		if shifted := shiftReminder(existing.ReminderAt, existing.StartDate, input.StartDate); shifted != "" && shifted != existing.ReminderAt {
+			existing.ReminderAt = shifted
+			existing.ReminderSent = false
+		}
+	}
+
 	now := time.Now().UTC().Format(time.RFC3339)
 	existing.DateType = input.DateType
 	existing.StartDate = input.StartDate
@@ -346,9 +372,10 @@ func (s *Store) MoveTaskDate(id, newStartDate, newEndDate, newDateType string) (
 	existing.Dirty = true
 
 	if _, err := s.db.Exec(
-		`UPDATE tasks SET date_type = ?, start_date = ?, end_date = ?, updated_at = ?, dirty = 1
+		`UPDATE tasks SET date_type = ?, start_date = ?, end_date = ?, reminder_at = ?, reminder_sent = ?, recur_day = ?, updated_at = ?, dirty = 1
 		 WHERE id = ? AND deleted_at = ''`,
-		existing.DateType, existing.StartDate, existing.EndDate, existing.UpdatedAt, id,
+		existing.DateType, existing.StartDate, existing.EndDate, existing.ReminderAt, boolToInt(existing.ReminderSent),
+		existing.RecurDay, existing.UpdatedAt, id,
 	); err != nil {
 		return nil, fmt.Errorf("move task date %s: %w", id, err)
 	}
@@ -499,11 +526,7 @@ func (s *Store) AddSubtask(taskID, title string) (*model.Subtask, error) {
 		Dirty:     true,
 	}
 
-	if _, err := s.db.Exec(
-		`INSERT INTO subtasks (`+subtaskColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		st.ID, st.TaskID, st.Title, boolToInt(st.Done), st.SortOrder,
-		st.CreatedAt, st.UpdatedAt, st.DeletedAt, boolToInt(st.Dirty),
-	); err != nil {
+	if err := insertSubtask(s.db, st); err != nil {
 		return nil, fmt.Errorf("insert subtask: %w", err)
 	}
 	return st, nil
@@ -575,6 +598,42 @@ func (s *Store) DeleteSubtask(id string) error {
 	return nil
 }
 
+// RestoreTask brings back a soft-deleted task.
+func (s *Store) RestoreTask(id string) error {
+	return s.restoreRow("tasks", id)
+}
+
+// RestoreSubtask brings back a soft-deleted subtask.
+func (s *Store) RestoreSubtask(id string) error {
+	return s.restoreRow("subtasks", id)
+}
+
+func (s *Store) restoreRow(table, id string) error {
+	now := time.Now().UTC().Format(time.RFC3339)
+	res, err := s.db.Exec(`UPDATE `+table+` SET deleted_at = '', updated_at = ?, dirty = 1 WHERE id = ? AND deleted_at != ''`, now, id)
+	if err != nil {
+		return fmt.Errorf("restore %s %s: %w", table, id, err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("check restored rows: %w", err)
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// PurgeFinished permanently deletes tasks (and their subtasks) finished more than FinishedRetention before now.
+func (s *Store) PurgeFinished(now time.Time) (int64, error) {
+	cutoff := now.Add(-FinishedRetention).UTC().Format(time.RFC3339)
+	res, err := s.db.Exec(`DELETE FROM tasks WHERE done = 1 AND completed_at != '' AND completed_at < ?`, cutoff)
+	if err != nil {
+		return 0, fmt.Errorf("purge finished tasks: %w", err)
+	}
+	return res.RowsAffected()
+}
+
 // DeleteTask soft-deletes a task by setting deleted_at, updated_at, and dirty=1.
 func (s *Store) DeleteTask(id string) error {
 	now := time.Now().UTC().Format(time.RFC3339)
@@ -626,9 +685,15 @@ func (s *Store) ToggleTaskDone(id string, today string) (*model.ToggleResult, er
 		return nil, fmt.Errorf("toggle task %s: %w", id, err)
 	}
 
+	taskSlice := []model.Task{*task}
+	if err := attachSubtasksWith(tx, taskSlice); err != nil {
+		return nil, err
+	}
+	task = &taskSlice[0]
+
 	var nextOcc *model.Task
 	if !wasDone && task.Done && task.Recurrence != model.RecurrenceNone && task.StartDate != "" {
-		nextStart, nextEnd, err := nextOccurrenceDates(task)
+		nextStart, nextEnd, err := nextOccurrenceDates(task, today)
 		if err != nil {
 			return nil, fmt.Errorf("compute next recurrence for task %s: %w", id, err)
 		}
@@ -669,6 +734,7 @@ func (s *Store) ToggleTaskDone(id string, today string) (*model.ToggleResult, er
 				SortOrder:     maxOrder + 1,
 				ParentRecurID: rootID,
 				ListID:        task.ListID,
+				RecurDay:      recurDay(task),
 				CreatedAt:     now,
 				UpdatedAt:     now,
 				DeletedAt:     "",
@@ -678,14 +744,20 @@ func (s *Store) ToggleTaskDone(id string, today string) (*model.ToggleResult, er
 			if err := insertTask(tx, nextOcc); err != nil {
 				return nil, fmt.Errorf("insert next recurrence: %w", err)
 			}
+			for _, sub := range task.Subtasks {
+				sub.ID = uuid.NewString()
+				sub.TaskID = nextOcc.ID
+				sub.Done = false
+				sub.CreatedAt = now
+				sub.UpdatedAt = now
+				sub.Dirty = true
+				if err := insertSubtask(tx, &sub); err != nil {
+					return nil, fmt.Errorf("copy subtask to next recurrence: %w", err)
+				}
+				nextOcc.Subtasks = append(nextOcc.Subtasks, sub)
+			}
 		}
 	}
-
-	taskSlice := []model.Task{*task}
-	if err := attachSubtasksWith(tx, taskSlice); err != nil {
-		return nil, err
-	}
-	task = &taskSlice[0]
 
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit toggle transaction: %w", err)
@@ -1137,6 +1209,100 @@ func (s *Store) ExportJSON() ([]byte, error) {
 	return data, nil
 }
 
+// ImportJSON adds back tasks, subtasks, and lists from an ExportJSON backup that are missing or deleted here.
+// Anything that still exists is left as it is. It returns the number of tasks added back.
+func (s *Store) ImportJSON(data []byte) (int, error) {
+	var backup struct {
+		Version  string          `json:"version"`
+		Tasks    []model.Task    `json:"tasks"`
+		Subtasks []model.Subtask `json:"subtasks"`
+		Lists    []model.List    `json:"lists"`
+	}
+	if err := json.Unmarshal(data, &backup); err != nil || backup.Version == "" || backup.Tasks == nil {
+		return 0, fmt.Errorf("this file is not a Todo Calendar backup")
+	}
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, fmt.Errorf("begin import transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// Clears the way for a row that was deleted here; false means a live row already exists.
+	makeRoom := func(table, id string) (bool, error) {
+		if _, err := uuid.Parse(id); err != nil {
+			return false, fmt.Errorf("backup contains an invalid id %q", id)
+		}
+		if _, err := tx.Exec(`DELETE FROM `+table+` WHERE id = ? AND deleted_at != ''`, id); err != nil {
+			return false, err
+		}
+		var n int
+		err := tx.QueryRow(`SELECT COUNT(*) FROM `+table+` WHERE id = ?`, id).Scan(&n)
+		return n == 0, err
+	}
+
+	for _, l := range backup.Lists {
+		free, err := makeRoom("lists", l.ID)
+		if err != nil {
+			return 0, fmt.Errorf("import list %q: %w", l.Name, err)
+		}
+		if !free || strings.TrimSpace(l.Name) == "" {
+			continue
+		}
+		if _, err := tx.Exec(`INSERT INTO lists (`+listColumns+`) VALUES (?, ?, ?, ?, ?, '', 1)`,
+			l.ID, l.Name, l.SortOrder, l.CreatedAt, l.UpdatedAt); err != nil {
+			return 0, fmt.Errorf("import list %q: %w", l.Name, err)
+		}
+	}
+
+	added := 0
+	for _, t := range backup.Tasks {
+		input := model.TaskInput{
+			Title: t.Title, Note: t.Note, DateType: t.DateType, StartDate: t.StartDate, EndDate: t.EndDate,
+			Priority: t.Priority, Recurrence: t.Recurrence, ReminderAt: t.ReminderAt,
+		}
+		if err := input.ValidateAndNormalize(); err != nil {
+			return 0, fmt.Errorf("import task %q: %w", t.Title, err)
+		}
+		free, err := makeRoom("tasks", t.ID)
+		if err != nil {
+			return 0, fmt.Errorf("import task %q: %w", t.Title, err)
+		}
+		if !free {
+			continue
+		}
+		t.DeletedAt = ""
+		t.Dirty = true
+		if err := insertTask(tx, &t); err != nil {
+			return 0, fmt.Errorf("import task %q: %w", t.Title, err)
+		}
+		added++
+	}
+	if _, err := tx.Exec(`UPDATE tasks SET list_id = '' WHERE list_id != '' AND list_id NOT IN (SELECT id FROM lists WHERE deleted_at = '')`); err != nil {
+		return 0, fmt.Errorf("check imported lists: %w", err)
+	}
+
+	for _, st := range backup.Subtasks {
+		free, err := makeRoom("subtasks", st.ID)
+		if err != nil {
+			return 0, fmt.Errorf("import subtask %q: %w", st.Title, err)
+		}
+		if !free {
+			continue
+		}
+		st.DeletedAt = ""
+		st.Dirty = true
+		if err := insertSubtask(tx, &st); err != nil {
+			return 0, fmt.Errorf("import subtask %q: %w", st.Title, err)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("commit import transaction: %w", err)
+	}
+	return added, nil
+}
+
 type queryRunner interface {
 	Query(query string, args ...any) (*sql.Rows, error)
 	QueryRow(query string, args ...any) *sql.Row
@@ -1255,11 +1421,20 @@ func scanList(s rowScanner) (model.List, error) {
 func insertTask(q queryRunner, t *model.Task) error {
 	_, err := q.Exec(
 		`INSERT INTO tasks (`+taskColumns+`)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		t.ID, t.Title, t.Note, t.DateType, t.StartDate, t.EndDate,
 		boolToInt(t.Done), t.CompletedAt, t.Priority, t.Recurrence,
-		t.ReminderAt, boolToInt(t.ReminderSent), t.SortOrder, t.ParentRecurID, t.ListID,
+		t.ReminderAt, boolToInt(t.ReminderSent), t.SortOrder, t.ParentRecurID, t.ListID, t.RecurDay,
 		t.CreatedAt, t.UpdatedAt, t.DeletedAt, boolToInt(t.Dirty),
+	)
+	return err
+}
+
+func insertSubtask(q queryRunner, st *model.Subtask) error {
+	_, err := q.Exec(
+		`INSERT INTO subtasks (`+subtaskColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		st.ID, st.TaskID, st.Title, boolToInt(st.Done), st.SortOrder,
+		st.CreatedAt, st.UpdatedAt, st.DeletedAt, boolToInt(st.Dirty),
 	)
 	return err
 }
@@ -1289,7 +1464,7 @@ func scanTask(s rowScanner) (model.Task, error) {
 	err := s.Scan(
 		&t.ID, &t.Title, &t.Note, &t.DateType, &t.StartDate, &t.EndDate,
 		&done, &t.CompletedAt, &t.Priority, &t.Recurrence,
-		&t.ReminderAt, &reminderSent, &t.SortOrder, &t.ParentRecurID, &t.ListID,
+		&t.ReminderAt, &reminderSent, &t.SortOrder, &t.ParentRecurID, &t.ListID, &t.RecurDay,
 		&t.CreatedAt, &t.UpdatedAt, &t.DeletedAt, &dirty,
 	)
 	if err != nil {
@@ -1336,24 +1511,31 @@ func computeStats(tasks []model.Task, today string) model.Stats {
 	return stats
 }
 
-func nextOccurrenceDates(t *model.Task) (string, string, error) {
+// nextOccurrenceDates returns the first repeat after the task's own date that is not already in the past.
+func nextOccurrenceDates(t *model.Task, today string) (string, string, error) {
 	start, err := time.Parse("2006-01-02", t.StartDate)
 	if err != nil {
 		return "", "", fmt.Errorf("parse start_date %q: %w", t.StartDate, err)
 	}
 
+	day := recurDay(t)
 	var nextStart time.Time
-	switch t.Recurrence {
-	case model.RecurrenceDaily:
-		nextStart = start.AddDate(0, 0, 1)
-	case model.RecurrenceWeekly:
-		nextStart = start.AddDate(0, 0, 7)
-	case model.RecurrenceMonthly:
-		nextStart = addMonthsClamped(start, 1)
-	case model.RecurrenceYearly:
-		nextStart = addYearsClamped(start, 1)
-	default:
-		return "", "", fmt.Errorf("unsupported recurrence %q", t.Recurrence)
+	for i := 1; ; i++ {
+		switch t.Recurrence {
+		case model.RecurrenceDaily:
+			nextStart = start.AddDate(0, 0, i)
+		case model.RecurrenceWeekly:
+			nextStart = start.AddDate(0, 0, 7*i)
+		case model.RecurrenceMonthly:
+			nextStart = addMonthsOnDay(start, i, day)
+		case model.RecurrenceYearly:
+			nextStart = addMonthsOnDay(start, 12*i, day)
+		default:
+			return "", "", fmt.Errorf("unsupported recurrence %q", t.Recurrence)
+		}
+		if nextStart.Format("2006-01-02") >= today {
+			break
+		}
 	}
 
 	nextEndStr := ""
@@ -1371,25 +1553,21 @@ func nextOccurrenceDates(t *model.Task) (string, string, error) {
 	return nextStart.Format("2006-01-02"), nextEndStr, nil
 }
 
-func addMonthsClamped(t time.Time, months int) time.Time {
-	year, month, day := t.Date()
-	totalMonths := int(month) - 1 + months
-	newYear := year + totalMonths/12
-	newMonthIdx := totalMonths % 12
-	if newMonthIdx < 0 {
-		newYear--
-		newMonthIdx += 12
+// recurDay is the day of the month a repeating task aims for, even after a shorter month moved it earlier.
+func recurDay(t *model.Task) int {
+	if t.RecurDay > 0 {
+		return t.RecurDay
 	}
-	newMonth := time.Month(newMonthIdx + 1)
-	lastDay := daysInGregorianMonth(newYear, newMonth)
-	if day > lastDay {
-		day = lastDay
+	start, err := time.Parse("2006-01-02", t.StartDate)
+	if err != nil {
+		return 0
 	}
-	return time.Date(newYear, newMonth, day, 0, 0, 0, 0, time.UTC)
+	return start.Day()
 }
 
-func addYearsClamped(t time.Time, years int) time.Time {
-	return addMonthsClamped(t, years*12)
+func addMonthsOnDay(t time.Time, months, day int) time.Time {
+	first := time.Date(t.Year(), t.Month()+time.Month(months), 1, 0, 0, 0, 0, time.UTC)
+	return first.AddDate(0, 0, min(day, daysInGregorianMonth(first.Year(), first.Month()))-1)
 }
 
 func daysInGregorianMonth(year int, month time.Month) int {
