@@ -2,6 +2,7 @@ package reminder
 
 import (
 	"context"
+	"log"
 	"sync"
 	"time"
 
@@ -9,13 +10,19 @@ import (
 	"todo-calendar/internal/store"
 )
 
-const defaultInterval = 30 * time.Second
+const (
+	defaultInterval = 30 * time.Second
+	purgeInterval   = time.Hour
+)
 
 // Scheduler periodically checks the store for due task reminders and invokes onDue.
+// It also removes tasks that were finished more than a week ago.
 type Scheduler struct {
 	store    *store.Store
 	onDue    func(model.Task)
 	interval time.Duration
+
+	lastPurge time.Time // only touched by the loop goroutine
 
 	mu      sync.Mutex
 	running bool
@@ -90,7 +97,14 @@ func (s *Scheduler) checkOnce() {
 	if s.store == nil {
 		return
 	}
-	due, err := s.store.ListDueReminders(time.Now())
+	now := time.Now()
+	if now.Sub(s.lastPurge) >= purgeInterval {
+		s.lastPurge = now
+		if _, err := s.store.PurgeFinished(now); err != nil {
+			log.Printf("purge finished tasks: %v", err)
+		}
+	}
+	due, err := s.store.ListDueReminders(now)
 	if err != nil {
 		return
 	}
