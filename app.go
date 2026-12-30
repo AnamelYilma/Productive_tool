@@ -24,6 +24,8 @@ type App struct {
 	store      *store.Store
 	scheduler  *reminder.Scheduler
 	syncEngine appsync.Engine
+
+	notifications bool
 }
 
 // NewApp constructs a new App instance ready for Wails startup.
@@ -52,9 +54,40 @@ func (a *App) startup(ctx context.Context) {
 	a.scheduler = reminder.New(st, func(task model.Task) {
 		if a.ctx != nil {
 			wailsruntime.EventsEmit(a.ctx, "reminder:due", task)
+			a.notify(task)
 		}
 	}, 30*time.Second)
-	a.scheduler.Start(ctx)
+
+	if err := wailsruntime.InitializeNotifications(ctx); err != nil {
+		log.Printf("windows notifications unavailable, reminders stay in-app: %v", err)
+		return
+	}
+	a.notifications = true
+	wailsruntime.OnNotificationResponse(ctx, func(wailsruntime.NotificationResult) {
+		wailsruntime.WindowUnminimise(ctx)
+		wailsruntime.WindowShow(ctx)
+	})
+}
+
+func (a *App) notify(task model.Task) {
+	if !a.notifications {
+		return
+	}
+	if err := wailsruntime.SendNotification(a.ctx, wailsruntime.NotificationOptions{
+		ID:    task.ID,
+		Title: task.Title,
+		Body:  "Reminder due",
+	}); err != nil {
+		log.Printf("send windows notification: %v", err)
+	}
+}
+
+// StartReminders begins checking for due reminders. The page calls it once it is listening,
+// so a reminder that came due while the app was closed is not sent to nobody.
+func (a *App) StartReminders() {
+	if a.scheduler != nil {
+		a.scheduler.Start(a.ctx)
+	}
 }
 
 func (a *App) shutdown(_ context.Context) {
@@ -163,6 +196,24 @@ func (a *App) DeleteTask(id string) error {
 		return err
 	}
 	return st.DeleteTask(id)
+}
+
+// RestoreTask undoes DeleteTask.
+func (a *App) RestoreTask(id string) error {
+	st, err := a.ensureStore()
+	if err != nil {
+		return err
+	}
+	return st.RestoreTask(id)
+}
+
+// RestoreSubtask undoes DeleteSubtask.
+func (a *App) RestoreSubtask(id string) error {
+	st, err := a.ensureStore()
+	if err != nil {
+		return err
+	}
+	return st.RestoreSubtask(id)
 }
 
 // ToggleTaskDone marks a task done/undone and generates the next occurrence if repeating.
@@ -360,6 +411,32 @@ func (a *App) ExportBackupJSON() (string, error) {
 		return "", fmt.Errorf("write backup file: %w", err)
 	}
 	return target, nil
+}
+
+// ImportBackupJSON prompts for a backup file and adds back what is missing here.
+// It returns the number of tasks added, or -1 when the dialog was cancelled.
+func (a *App) ImportBackupJSON() (int, error) {
+	st, err := a.ensureStore()
+	if err != nil {
+		return 0, err
+	}
+	source, err := wailsruntime.OpenFileDialog(a.ctx, wailsruntime.OpenDialogOptions{
+		Title: "Restore Todo Calendar Backup",
+		Filters: []wailsruntime.FileFilter{
+			{DisplayName: "JSON Files (*.json)", Pattern: "*.json"},
+		},
+	})
+	if err != nil {
+		return 0, fmt.Errorf("open file dialog: %w", err)
+	}
+	if source == "" {
+		return -1, nil
+	}
+	data, err := os.ReadFile(source)
+	if err != nil {
+		return 0, fmt.Errorf("read backup file: %w", err)
+	}
+	return st.ImportJSON(data)
 }
 
 // SyncNow triggers an offline-safe sync pass against the configured sync engine.
