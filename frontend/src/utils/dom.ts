@@ -9,7 +9,8 @@ export function escapeHtml(value: string): string {
 
 export function formatReminderShort(reminderAt: string | null): string {
   if (!reminderAt) return '';
-  const match = reminderAt.match(/(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/);
+  // A saved time with a zone ("…Z") must be shown in local time, so only zoneless text is read directly
+  const match = reminderAt.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::\d{2})?$/);
   if (match) {
     return `${match[4]}:${match[5]}`;
   }
