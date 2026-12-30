@@ -137,4 +137,5 @@ export interface Toast {
   title: string;
   detail?: string;
   taskId?: string;
+  undo?: { kind: 'task' | 'subtask'; id: string };
 }
