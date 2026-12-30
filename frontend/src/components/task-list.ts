@@ -17,6 +17,8 @@ export interface TaskListOptions {
   listId?: string;
   showDateAlways?: boolean;
   expandedSubtaskTaskIds?: Set<string>;
+  showFinished?: boolean; // finished tasks are built only when opened
+  mixFinished?: boolean; // keep finished tasks among the others, as in search results
   lists?: UserList[]; // when given, rows show which list they belong to
 }
 
@@ -135,7 +137,30 @@ function renderSubtaskPanel(task: Task): string {
 }
 
 export function renderTaskList(opts: TaskListOptions): string {
-  const { tasks } = opts;
+  const open = opts.mixFinished ? opts.tasks : opts.tasks.filter((t) => !t.done);
+  const finished = opts.mixFinished ? [] : opts.tasks.filter((t) => t.done);
+  return renderOpenTasks(open, opts) + renderFinished(finished, opts);
+}
+
+function renderFinished(tasks: Task[], opts: TaskListOptions): string {
+  if (tasks.length === 0) return '';
+  const shown = Boolean(opts.showFinished);
+  return `
+    <section class="finished${shown ? ' is-open' : ''}">
+      <button type="button" class="finished-toggle" data-action="toggle-finished" aria-expanded="${shown}">
+        ${icons.chevronRight}<span>Finished</span><span class="finished-count">${tasks.length}</span>
+      </button>
+      ${
+        shown
+          ? `${renderRows(tasks, { ...opts, allowReorder: false, listId: `${opts.listId ?? 'tasks'}-finished` })}
+             <p class="finished-note">Deleted for good 7 days after you finish them.</p>`
+          : ''
+      }
+    </section>
+  `;
+}
+
+function renderOpenTasks(tasks: Task[], opts: TaskListOptions): string {
   if (tasks.length === 0) {
     return `
       <div class="empty-state${opts.compact ? ' is-compact' : ''}">
@@ -144,7 +169,10 @@ export function renderTaskList(opts: TaskListOptions): string {
       </div>
     `;
   }
+  return renderRows(tasks, opts);
+}
 
+function renderRows(tasks: Task[], opts: TaskListOptions): string {
   const allowReorder = opts.allowReorder !== false && tasks.length > 1;
   const allowDrag = allowReorder || Boolean(opts.allowDragToCalendar);
   const expanded = opts.expandedSubtaskTaskIds;
@@ -249,10 +277,15 @@ export function renderTaskList(opts: TaskListOptions): string {
   return `<ul class="task-list${opts.compact ? ' is-compact' : ''}" ${opts.listId ? `data-list-id="${escapeHtml(opts.listId)}"` : ''} data-allow-reorder="${allowReorder ? '1' : '0'}">${rows}</ul>`;
 }
 
+// Lists stay on the page between renders, so each one is bound only once.
+const boundLists = new WeakSet<HTMLElement>();
+
 export function bindTaskListDrag(container: HTMLElement, onReorder: (orderedIds: string[]) => void): void {
   const lists = container.querySelectorAll<HTMLUListElement>('.task-list');
   lists.forEach((list) => {
-    const canReorder = list.dataset.allowReorder === '1';
+    if (boundLists.has(list)) return;
+    boundLists.add(list);
+    const canReorder = () => list.dataset.allowReorder === '1';
     let draggedEl: HTMLLIElement | null = null;
     let placeholderBefore: HTMLLIElement | null = null;
     let insertAfter = false;
@@ -285,7 +318,7 @@ export function bindTaskListDrag(container: HTMLElement, onReorder: (orderedIds:
     });
 
     list.addEventListener('dragover', (e) => {
-      if (!draggedEl || !canReorder) return;
+      if (!draggedEl || !canReorder()) return;
       e.preventDefault();
       if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
       const row = (e.target as HTMLElement | null)?.closest<HTMLLIElement>('.task-row');
@@ -306,18 +339,14 @@ export function bindTaskListDrag(container: HTMLElement, onReorder: (orderedIds:
     });
 
     list.addEventListener('drop', (e) => {
-      if (!draggedEl || !canReorder) return;
+      if (!draggedEl || !canReorder()) return;
       e.preventDefault();
       const targetRow = placeholderBefore;
       if (targetRow && targetRow !== draggedEl && targetRow.parentElement === list) {
-        if (insertAfter) {
-          targetRow.after(draggedEl);
-        } else {
-          targetRow.before(draggedEl);
-        }
-        const orderedIds = Array.from(list.querySelectorAll<HTMLLIElement>('.task-row'))
-          .map((li) => li.dataset.taskId ?? '')
-          .filter(Boolean);
+        // Only the order is worked out here; the render that follows moves the row
+        const rows = Array.from(list.querySelectorAll<HTMLLIElement>('.task-row')).filter((li) => li !== draggedEl);
+        rows.splice(rows.indexOf(targetRow) + (insertAfter ? 1 : 0), 0, draggedEl);
+        const orderedIds = rows.map((li) => li.dataset.taskId ?? '').filter(Boolean);
         clearIndicators();
         draggedEl = null;
         onReorder(orderedIds);
