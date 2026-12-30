@@ -107,6 +107,14 @@ export function renderSettingsView(props: SettingsViewProps): string {
               <span>Export JSON Backup</span>
             </button>
           </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-label">Restore from backup</span>
+              <span class="setting-desc">Adds back tasks and lists that are missing. Tasks you have now are not changed.</span>
+            </div>
+            <button type="button" class="btn btn-secondary" data-action="import-backup">Choose backup file</button>
+          </div>
         </div>
 
         <div class="settings-card">
