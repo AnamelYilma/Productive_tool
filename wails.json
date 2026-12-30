@@ -1,0 +1,19 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "TodoCalendar",
+  "outputfilename": "TodoCalendar",
+  "frontend:install": "npm install",
+  "frontend:build": "npm run build",
+  "frontend:dev:watcher": "npm run dev",
+  "frontend:dev:serverUrl": "auto",
+  "author": {
+    "name": "Anamel",
+    "email": ""
+  },
+  "info": {
+    "companyName": "Anamel",
+    "productName": "Todo Calendar",
+    "productVersion": "0.1.0",
+    "comments": "Fast, offline-first personal todo list and calendar (Gregorian & Ethiopian)"
+  }
+}
