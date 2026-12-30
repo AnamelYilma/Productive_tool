@@ -3,15 +3,16 @@ import { icons } from '../icons';
 import type { CalendarCell, CalendarSidePanel, CalendarSystem, SidePanelAddMode, Task, TaskSort, UserList } from '../types';
 import { countSubtasks, orderedWeekdayLabels, sortTaskList, taskEndDate } from '../utils/date';
 import { escapeHtml } from '../utils/dom';
+import { smartHint } from './task-editor';
 import { renderListOptions, renderSortSelect, renderTaskList } from './task-list';
 
 const AUTO_COL_WIDTH = 80;
 
 /** Each day column is at least its chosen width and shares any spare space; wider than the window scrolls. */
-export function calColumnVars(widths: number[] | null): string {
+export function calColumnVars(widths: number[] | null, zoom: number): string {
   const cols = widths ?? Array<number>(7).fill(AUTO_COL_WIDTH);
   const total = cols.reduce((sum, w) => sum + w, 0);
-  return `--cal-cols: ${cols.map((w) => `minmax(${w}px, ${w}fr)`).join(' ')}; --cal-min: ${total}px;`;
+  return `--cal-cols: ${cols.map((w) => `minmax(${w}px, ${w}fr)`).join(' ')}; --cal-min: ${total}px; --cal-zoom: ${zoom};`;
 }
 
 export interface CalendarViewProps {
@@ -26,9 +27,11 @@ export interface CalendarViewProps {
   showPanelToggles: boolean;
   sidePanel: CalendarSidePanel;
   sidePanelAddMode: SidePanelAddMode;
+  showFinished: boolean;
   expandedSubtaskTaskIds: Set<string>;
   quickAddDate: string | null;
   colWidths: number[] | null;
+  zoom: number;
   taskSort: TaskSort;
   lists: UserList[];
   sideListFilter: string;
@@ -126,6 +129,7 @@ function renderSidePanel(props: CalendarViewProps): string {
         allowDragToCalendar: true,
         compact: true,
         listId: 'side-today',
+        showFinished: props.showFinished,
         lists: props.lists,
         expandedSubtaskTaskIds: props.expandedSubtaskTaskIds,
         emptyTitle: 'Clear day ahead',
@@ -141,6 +145,7 @@ function renderSidePanel(props: CalendarViewProps): string {
         compact: true,
         showDateAlways: true,
         listId: 'side-all',
+        showFinished: props.showFinished,
         lists: props.lists,
         expandedSubtaskTaskIds: props.expandedSubtaskTaskIds,
         emptyTitle: 'No tasks yet',
@@ -218,6 +223,7 @@ function renderSidePanel(props: CalendarViewProps): string {
           ${renderFastAddListSelect(props)}
           <button type="submit" class="btn btn-primary btn-sm">Add</button>
         </div>
+        ${smartHint}
       </form>
       ${filterHtml}
 
@@ -361,7 +367,7 @@ export function renderCalendarView(props: CalendarViewProps): string {
                   placeholder="Task title…"
                   aria-label="New task for ${cell.iso}"
                   autocomplete="off"
-                />${renderFastAddListSelect(props)}</div>`
+                /><div class="cal-inline-extra">${renderFastAddListSelect(props)}${smartHint}</div></div>`
               : '';
 
           return `
@@ -374,7 +380,7 @@ export function renderCalendarView(props: CalendarViewProps): string {
         .join('');
 
       return `
-        <div class="cal-week">
+        <div class="cal-week" style="--cal-weeks: ${grid.weeks.length}">
           <div class="cal-week-bg">
             ${bgCells}
           </div>
@@ -415,10 +421,10 @@ export function renderCalendarView(props: CalendarViewProps): string {
         </div>
 
         <div class="cal-toolbar-right">
-          <div class="cal-width-group" role="group" aria-label="Day width">
-            <button type="button" class="icon-btn" data-action="cal-narrower" title="Narrower days" aria-label="Narrower days">${icons.minus}</button>
+          <div class="cal-width-group" role="group" aria-label="Calendar size">
+            <button type="button" class="icon-btn" data-action="cal-smaller" title="Smaller calendar" aria-label="Smaller calendar">${icons.minus}</button>
             <button type="button" class="btn btn-secondary btn-sm" data-action="cal-fit" title="Fit all days in the window">Fit</button>
-            <button type="button" class="icon-btn" data-action="cal-wider" title="Wider days" aria-label="Wider days">${icons.plus}</button>
+            <button type="button" class="icon-btn" data-action="cal-bigger" title="Bigger calendar" aria-label="Bigger calendar">${icons.plus}</button>
           </div>
 
           <div class="segmented" role="group" aria-label="Calendar system">
@@ -465,7 +471,8 @@ export function renderCalendarView(props: CalendarViewProps): string {
 
       <div class="cal-workspace">
         <div class="cal-grid" role="grid">
-          <div class="cal-body" style="${calColumnVars(props.colWidths)}">
+          <div class="cal-body" style="${calColumnVars(props.colWidths, props.zoom)}">
+            <div class="cal-zoom">
             <div class="cal-weekdays" role="row">
               ${weekdayLabels
                 .map(
@@ -475,6 +482,7 @@ export function renderCalendarView(props: CalendarViewProps): string {
                 .join('')}
             </div>
             ${weeksHtml}
+            </div>
           </div>
         </div>
         ${renderSidePanel(props)}
