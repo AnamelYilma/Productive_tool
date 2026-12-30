@@ -1,91 +1,77 @@
-# Todo Calendar (Windows Desktop — Go + Wails)
+# Todo Calendar
 
-A fast, offline-first personal todo list and calendar for Windows, built with **Go**, **Wails v2**, **SQLite** (pure Go via `modernc.org/sqlite`, zero CGo), and a lightweight **Vanilla TypeScript + Vite** frontend.
+**A fast, light, offline-first calendar and to-do list for Windows — built with Go, with the Ethiopian calendar built in.**
 
-Based on [Todo calendar app build spec (1).md](Todo%20calendar%20app%20build%20spec%20(1).md).
+Todo Calendar puts your tasks, calendar, and sub-tasks together in one calm desktop app. It opens quickly, works without an internet connection, keeps your data on your own computer, and is free to use.
 
-## What's Included
+---
 
-- **Todo List**
-  - Views: **Home** (calendar + task panel), **Task List** (every task, dated or not), **Today**, **Calendar** (full width), **Overdue** (from Task List), **Search**
-  - **My Lists:** create your own lists and optionally put any task in one; deleting a list keeps its tasks
-  - Sort by your own order, date, priority, or name
-  - Three date types: **Specific day**, **Deadline**, and **Range** (start → end)
-  - Progress tracking: **Done**, **Left**, and **Overdue** counts for today
-  - Repeating tasks (`daily`, `weekly`, `monthly`, `yearly`) preserving range span & shifting reminders
-  - Reminders checked by a lightweight background Go scheduler (30s interval, in-app toast banner)
-  - Priority levels (`low`, `medium`, `high`), short notes, drag-to-reorder (persisted `sort_order`), live search
-- **Calendar**
-  - Large, clear month grid sharing the same SQLite tasks as the todo list
-  - **Inline fast add:** click empty space in any day cell, type, press `Enter` — no popup dialog
-  - Multi-day range tasks stretch across their days per week row
-  - Adjustable day width: drag a weekday header edge, or use the − / Fit / + buttons
-  - Instant switch between **Gregorian** and **Ethiopian** calendars (bidirectional JDN math with Pagume & leap years, optional secondary date)
-- **Offline-first SQLite & Sync Readiness**
-  - Local DB stored at `%APPDATA%\TodoCalendar\data.db` (WAL mode, soft deletes, `dirty` sync flag, UUID v4 IDs)
-  - Full JSON backup export from Settings
-  - [`supabase/schema.sql`](supabase/schema.sql) with PostgreSQL tables, `updated_at` triggers, and RLS policies
-  - [`.github/workflows/keep-alive.yml`](.github/workflows/keep-alive.yml) & [`.github/workflows/backup.yml`](.github/workflows/backup.yml) ready for Supabase free-tier keep-alive and weekly backups
-- **Calm UI & Keyboard Shortcuts**
-  - Minimal light/dark/system palette, zero heavy frameworks or flashy animations
-  - `1` Home · `2` Task List · `3` Today · `4` Calendar · `B` Hide/show sidebar · `/` Search · `N` Quick add · `C` Toggle Gregorian/Ethiopian · `Esc` Cancel/Close
+## Why I Built This
 
-## Requirements
+I built my own Todo Calendar because I wanted one place for my days: a calendar and a to-do list together, with sub-tasks.
 
-- **Go** 1.24+ (no CGo / gcc required)
-- **Node.js** 18+ and npm
-- **WebView2 Runtime** (pre-installed on Windows 11 and modern Windows 10)
-- **Wails v2 CLI**:
-  ```powershell
-  go install github.com/wailsapp/wails/v2/cmd/wails@latest
-  ```
-  Ensure `$(go env GOPATH)\bin` is on your `PATH`.
+I know what you may be thinking — every beginner starts coding with a calendar or a to-do app. I understand that. But this is not a practice project. I built it to use every day, for real.
 
-## Development
+I use Notion for notes only. For daily tasks, I tried other to-do apps, but they were missing features I needed, and none of them felt right for me. I am always fighting with myself to stay productive, so I wanted a tool that feels comfortable — one I can shape, change, and improve until it works exactly the way I want.
 
-```powershell
-# Run Go backend tests
-go test -v ./internal/...
+That is why I built it as a desktop app in Go. It is very fast, easy to use, and lightweight. It also shows the Ethiopian calendar, because that is how I think about my days.
 
-# Run in Wails live-dev mode
-wails dev
-```
+Soon I will build the mobile version in Kotlin too — fast, small, and easy to use.
 
-## Build Windows Executable
+## The Goals
 
-```powershell
-cd frontend; npm run build; cd ..
-go build -tags "desktop,production" -ldflags "-w -s -H windowsgui" -buildvcs=false -o build\bin\TodoCalendar.exe .
-```
+| Goal | What it means in the app |
+| --- | --- |
+| **Easy to use** | Add, edit, move, or finish a task in a few clicks or one keystroke. |
+| **Really useful** | Built for everyday use, not as a demo. |
+| **Light and fast** | One small `.exe`, quick to open, and stays out of the way. |
+| **Calm design** | Clear light and dark themes, strong contrast, and only short, gentle animations. |
+| **Free and yours** | No subscription, no paid service, no account needed, and your data stays on your computer. |
+| **Ready to grow** | A simple structure that leaves room for syncing and the Android app without making the desktop app heavy. |
 
-The standalone executable is written to `build/bin/TodoCalendar.exe`.
+## What It Can Do Today
 
-The app icon comes from `build/windows/icon.ico` and is embedded through `rsrc_windows_amd64.syso`. After changing the icon, regenerate it:
+### Home: calendar and task list in one place
 
-```powershell
-go run github.com/tc-hib/go-winres@v0.3.3 make --in build/windows/winres.json --arch amd64
-```
+- The app opens on **Home**: a full month calendar with a task panel beside it.
+- The **Today** and **All Tasks** buttons at the top right switch what the panel shows. Click the active button again to close the panel and give the calendar the whole window.
+- **All Tasks** shows every task in one plain list, dated or not. Its quick-add box can add a task with **No date** or for **Today**.
+- Drag any task from the panel onto a calendar day to schedule it.
 
-Use `go build` as above: `wails build` embeds its own icon file, which conflicts with this one.
+### Task List, Today, and My Lists
 
-## Project Structure
+- **Task List** shows every task, with or without a date. Sort it by **My order**, **Date**, **Priority**, or **Name**. An **Overdue** button appears whenever something is late.
+- **Today** shows only today's tasks.
+- **My Lists**: create your own lists (for example, Work or Family) from the sidebar, then choose a list when you add or edit a task. Click a list's title to rename it; deleting a list keeps its tasks.
+- Each task belongs to one list for now. A task in a list still appears on its date in the calendar.
+- Search is at the bottom of the sidebar.
 
-```text
-├── main.go                    # Wails v2 entry point & embedded frontend
-├── app.go                     # RPC methods bound to the frontend
-├── wails.json                 # Wails configuration
-├── internal/
-│   ├── model/                 # Shared structs, enums & validation
-│   ├── ethcal/                # Gregorian <-> Ethiopian calendar math + tests
-│   ├── store/                 # Pure-Go SQLite store, migrations + tests
-│   ├── reminder/              # Background due-reminder ticker
-│   └── sync/                  # Offline-safe SyncEngine interface & Supabase stub
-├── frontend/                  # Vanilla TypeScript + Vite UI
-├── supabase/schema.sql        # Mirror Postgres schema + RLS policies
-└── .github/workflows/         # Keep-alive & weekly backup workflows
-```
+### Calendar
 
-## Keyboard Shortcuts
+- **Fast add:** click an empty space in any day, type the task, and press `Enter`. No popup window.
+- **Move a task:** drag a task to another day.
+- **Connect days into a range:** drag the handle on the right edge of a task across several days to turn it into one continuous bar.
+- **Resize days:** drag the small line beside a weekday name to make that day wider or narrower, or use **−**, **Fit**, and **+** for all days together.
+- Multi-day and range tasks stretch across their days in each week row.
+- Switch between **Gregorian** and **Ethiopian** calendars at any time. Both directions are calculated correctly, including Pagume 5/6 and leap years.
+
+### Tasks and sub-tasks
+
+- Three date types: **Specific day**, **Deadline**, and **Range** (start to end).
+- Priority (**Low**, **Medium**, **High**), a short note, and drag-to-reorder in the task list.
+- **Sub-tasks** inside any task: expand a task or open it to add, check, rename, or delete sub-tasks. A small progress bar shows how many are done.
+- **Repeating tasks:** daily, weekly, monthly, or yearly. The next task keeps its range length, the reminder moves with the task, and sub-tasks come back fresh (unchecked). A monthly repeat returns to its original day (for example, the 31st) after shorter months.
+- **Reminders** appear as a small banner inside the app while it is open.
+- **Done / Left / Overdue** counts for today.
+
+### Look, feel, and backup
+
+- **Light / Dark / System** themes. Both use clearly separated surfaces and visible borders, so every cell and button is easy to tell apart. The dark theme is comfortable in low light.
+- Short, smooth animations (about 0.2 seconds) for tasks, pages, and panels. They respect the Windows "Animation effects" setting.
+- **Export a JSON backup** of all tasks, lists, and settings from Settings.
+- Hide or show the sidebar with the panel button or `B`. The app remembers your choice.
+
+### Keyboard shortcuts
 
 | Key | Action |
 | --- | --- |
@@ -95,6 +81,116 @@ Use `go build` as above: `wails build` embeds its own icon file, which conflicts
 | `4` | Calendar |
 | `B` | Hide / show sidebar |
 | `/` | Search |
-| `N` | Focus quick add |
-| `C` | Toggle Gregorian / Ethiopian |
-| `Esc` | Cancel inline edit / close drawer |
+| `N` | Quick add (in Calendar, focuses today's cell or the panel add box) |
+| `C` | Switch Gregorian / Ethiopian |
+| `Esc` | Cancel an edit or close the task panel |
+
+## Try It in One Minute
+
+1. Open the app. You land on **Home**, with the calendar and today's task list side by side.
+2. Click an empty space inside a day, type `Buy milk`, and press `Enter`.
+3. Click the task to open its panel: set a deadline, priority, repeat, reminder, note, list, or sub-tasks.
+4. Use the **Today** and **All Tasks** buttons to change the side panel, then drag a task onto another day.
+5. Press `4` for a full-width calendar, `C` to switch to the Ethiopian calendar, and `B` to hide the sidebar.
+6. Open **Settings** to change the theme, week start, or default calendar, and to export a backup.
+
+## Built With
+
+| Part | Choice | Why |
+| --- | --- | --- |
+| Desktop app | **Go + Wails v2** | One small native Windows `.exe`; the window uses the WebView2 runtime already present on Windows 10 and 11. |
+| Interface | **TypeScript + Vite** | Lightweight and framework-free, so it loads fast and is easy to change. |
+| Local storage | **SQLite** (`modernc.org/sqlite`, pure Go) | A reliable single-file database with no C compiler and no external server. |
+| Ethiopian calendar | Custom Go + TypeScript conversion | Correct handling of leap years and Pagume; tested across many years. |
+| Cloud sync (planned) | **Supabase free tier** | Schema, row-level security, and GitHub Actions keep-alive and backup workflows are prepared. The app is offline-only today. |
+| Android app (planned) | **Kotlin** | Fast, small, and native, matching the goals of the desktop app. |
+
+## Build and Run
+
+### Requirements
+
+- Windows 10 or 11 with the **WebView2 Runtime** (already installed on most PCs)
+- **Go 1.26 or newer** (no C compiler needed)
+- **Node.js 18 or newer** with npm
+
+### Steps (PowerShell)
+
+```powershell
+git clone https://github.com/AnamelYilma/Productive_tool.git
+cd Productive_tool
+
+# 1. Build the interface
+cd frontend
+npm install
+npm run build
+cd ..
+
+# 2. Build the desktop app
+go build -tags "desktop,production" -ldflags "-w -s -H windowsgui" -buildvcs=false -o build\bin\TodoCalendar.exe .
+
+# 3. Open it
+.\build\bin\TodoCalendar.exe
+```
+
+The first launch can take a few seconds while WebView2 starts. After that, the window appears almost at once.
+
+### Tests
+
+```powershell
+go test -count=1 ./internal/...
+go vet ./...
+```
+
+### Optional: Wails CLI for live development
+
+```powershell
+go install github.com/wailsapp/wails/v2/cmd/wails@latest
+wails dev
+```
+
+The `go build` command above is the recommended way to build the app. `wails build` embeds its own icon file, which conflicts with the custom icon in `build/windows/icon.ico`. After changing the icon, regenerate the resource with:
+
+```powershell
+go run github.com/tc-hib/go-winres@v0.3.3 make --in build/windows/winres.json --arch amd64
+```
+
+## Your Data
+
+- Everything is stored on your computer in one SQLite file: `%APPDATA%\TodoCalendar\data.db`.
+- The app creates the database on first launch and upgrades it automatically when a new version needs it. Your existing tasks are kept.
+- Nothing is sent anywhere. No account, no tracking, and no internet connection is required.
+- **Backup:** go to **Settings → Local Storage & Backup → Export JSON Backup**.
+- Removing the `.exe` does not remove your data. To delete everything, remove the `%APPDATA%\TodoCalendar` folder.
+
+## Project Structure
+
+```text
+├── main.go                  # Wails entry point; embeds the built interface
+├── app.go                   # Functions the interface calls (tasks, lists, calendar, backup, sync)
+├── internal/
+│   ├── model/               # Task, list, subtask, and settings types + validation
+│   ├── ethcal/              # Gregorian <-> Ethiopian calendar conversion + tests
+│   ├── store/               # SQLite storage, migrations, repeat logic + tests
+│   ├── reminder/            # Background reminder check (every 30 seconds)
+│   └── sync/                # Sync interface + offline Supabase placeholder
+├── frontend/                # TypeScript + Vite interface (no runtime framework)
+├── supabase/schema.sql      # Postgres schema + row-level security for future sync
+├── .github/workflows/       # Supabase keep-alive + weekly backup workflows
+└── build/windows/           # App icon resource files
+```
+
+## Status and Roadmap
+
+**Working now (Windows v0.1):** calendar and task home, task list, today, custom lists, sub-tasks, repeating tasks, reminders, Gregorian and Ethiopian calendars, drag to move and connect days, backup export, light and dark themes, and keyboard shortcuts.
+
+**Planned next:**
+
+1. **Cloud sync with Supabase (free plan):** sign in and sync between devices. The schema, row-level security, and keep-alive/backup workflows are already in the repository, but the app does not send data to the cloud yet. **Save & Sync Now** currently only reports that setup is pending.
+2. **Android app in Kotlin:** small, fast, and offering the same features and design.
+3. **Restore from backup inside the app** and other everyday refinements.
+
+The rule for every new feature stays the same: it must be genuinely useful and must not make the app slower, heavier, or harder to understand.
+
+## Feedback
+
+This is a personal project, but ideas and bug reports are welcome. Open an issue on [GitHub](https://github.com/AnamelYilma/Productive_tool/issues).
