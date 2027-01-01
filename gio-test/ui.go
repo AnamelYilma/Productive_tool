@@ -493,7 +493,7 @@ func (u *ui) escape(gtx gc) {
 	case u.menu != "":
 		u.closeMenu()
 	case u.form != nil:
-		u.form = nil
+		u.save()
 	case u.addingList:
 		u.addingList = false
 	case u.sideOpen:
