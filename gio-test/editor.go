@@ -42,7 +42,9 @@ func newForm(t model.Task) *form {
 	return f
 }
 
+// open shows the editor for a task. Changes in an editor that is still open are saved first.
 func (u *ui) open(id string) {
+	u.save()
 	if t := u.task(id); t != nil {
 		u.form, u.quickDay, u.menu = newForm(*t), "", ""
 	}
@@ -135,7 +137,7 @@ func (u *ui) drawer(gtx gc) {
 		return
 	}
 	size := gtx.Constraints.Max
-	u.press(gtx, "backdrop", "Close editor", func() { u.form = nil }, func(gtx gc, _ bool) dims {
+	u.press(gtx, "backdrop", "Close editor", u.save, func(gtx gc, _ bool) dims {
 		fill(gtx, color.NRGBA{R: 10, G: 14, B: 22, A: uint8(92 * shown)}, image.Rectangle{Max: size}, 0)
 		return dims{Size: size}
 	})
@@ -265,7 +267,7 @@ func (u *ui) drawerContent(gtx gc, f *form, t model.Task) dims {
 							})
 						})
 					}), push(),
-					rigid(func(gtx gc) dims { return u.iconButton(gtx, "form-close", "Close", "close", func() { u.form = nil }) }))
+					rigid(func(gtx gc) dims { return u.iconButton(gtx, "form-close", "Close", "close", u.save) }))
 			})
 		}),
 		rule(14, 16),
