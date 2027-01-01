@@ -1,4 +1,4 @@
-// Command gio-test is the native version of Todo Calendar being built with Gio. It works on its own copy of the
+// Command gio-test is ProA, the native version of Todo Calendar built with Gio. It works on its own copy of the
 // tasks; the current app and its data are only read, once, to make that copy.
 package main
 
@@ -52,6 +52,7 @@ func run(dbPath string) error {
 		return err
 	}
 	if dbPath == "" {
+		// The folder keeps the name it had before the app was renamed, or people would lose their tasks
 		dbPath = filepath.Join(filepath.Dir(filepath.Dir(source)), "TodoCalendarGio", "data.db")
 	}
 	faces, err := loadFonts()
@@ -69,7 +70,7 @@ func run(dbPath string) error {
 	u.applyTheme()
 	w := new(app.Window)
 	u.wake = w.Invalidate
-	w.Option(app.Title("Todo Calendar"), app.Size(1180, 760), app.MinSize(340, 340))
+	w.Option(app.Title("ProA"), app.Size(1180, 760), app.MinSize(340, 340))
 
 	reminders := reminder.New(st, func(t model.Task) {
 		if err := notify(t.Title, "Reminder due"); err != nil {
