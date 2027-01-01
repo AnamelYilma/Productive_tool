@@ -38,3 +38,23 @@ func TestEditorCancelDiscards(t *testing.T) {
 		t.Fatalf("title after cancel = %+v, want Old", got)
 	}
 }
+
+// After Add, the details close so the new task is seen in the list, and a message confirms it.
+func TestAddClosesDetails(t *testing.T) {
+	x := newTester(t)
+	x.u.goTo(viewTasks, "")
+	x.settle()
+	x.click(addHint)
+	x.typeText("Buy milk")
+	x.click("Details")
+	x.click("Add")
+	if x.u.details.open {
+		t.Error("details are still open after Add")
+	}
+	if got := x.only("Buy milk"); got.Title != "Buy milk" {
+		t.Errorf("task = %+v", got)
+	}
+	if n := len(x.u.toasts); n == 0 || x.u.toasts[n-1].title != "Task added" {
+		t.Error("no message after Add")
+	}
+}
