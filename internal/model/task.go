@@ -2,6 +2,8 @@ package model
 
 import (
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -40,7 +42,7 @@ type Task struct {
 	Done          bool      `json:"done"`
 	CompletedAt   string    `json:"completed_at"` // RFC3339 or ""
 	Priority      string    `json:"priority"`     // low, medium, high
-	Recurrence    string    `json:"recurrence"`   // none, daily, weekly, monthly, yearly
+	Recurrence    string    `json:"recurrence"`   // none, daily, weekly, monthly, yearly; chosen days as in weekly:1,3 (see RepeatDays)
 	ReminderAt    string    `json:"reminder_at"`  // RFC3339, local "YYYY-MM-DDTHH:MM", or ""
 	ReminderSent  bool      `json:"reminder_sent"`
 	SortOrder     int       `json:"sort_order"`
@@ -169,10 +171,8 @@ func (i *TaskInput) ValidateAndNormalize() error {
 	if i.Recurrence == "" {
 		i.Recurrence = RecurrenceNone
 	}
-	switch i.Recurrence {
-	case RecurrenceNone, RecurrenceDaily, RecurrenceWeekly, RecurrenceMonthly, RecurrenceYearly:
-	default:
-		return fmt.Errorf("invalid recurrence %q: must be none, daily, weekly, monthly, or yearly", i.Recurrence)
+	if _, _, err := RepeatDays(i.Recurrence); err != nil {
+		return err
 	}
 
 	i.StartDate = strings.TrimSpace(i.StartDate)
@@ -204,6 +204,43 @@ func (i *TaskInput) ValidateAndNormalize() error {
 	}
 
 	return nil
+}
+
+// RepeatDays splits a recurrence into its kind and the days chosen for it: "weekly:1,3" repeats on
+// Monday and Wednesday (0 = Sunday), "monthly:1,15" on those days of the month.
+// Without chosen days, the task's own date decides.
+func RepeatDays(recurrence string) (kind string, days []int, err error) {
+	kind, list, chosen := strings.Cut(recurrence, ":")
+	low, high := 0, -1
+	switch kind {
+	case RecurrenceNone, RecurrenceDaily, RecurrenceYearly:
+	case RecurrenceWeekly:
+		low, high = 0, 6
+	case RecurrenceMonthly:
+		low, high = 1, 31
+	default:
+		return "", nil, fmt.Errorf("invalid recurrence %q: must be none, daily, weekly, monthly, or yearly", recurrence)
+	}
+	if !chosen {
+		return kind, nil, nil
+	}
+	for _, s := range strings.Split(list, ",") {
+		day, err := strconv.Atoi(s)
+		if err != nil || day < low || day > high {
+			return "", nil, fmt.Errorf("invalid day %q in recurrence %q", s, recurrence)
+		}
+		days = append(days, day)
+	}
+	return kind, days, nil
+}
+
+// RepeatsOn reports whether date is one of the chosen days. A day that a month does not have falls on its last day.
+func RepeatsOn(kind string, days []int, date time.Time) bool {
+	if kind == RecurrenceWeekly {
+		return slices.Contains(days, int(date.Weekday()))
+	}
+	last := date.AddDate(0, 0, 1).Day() == 1
+	return slices.ContainsFunc(days, func(d int) bool { return d == date.Day() || last && d > date.Day() })
 }
 
 // ParseReminderTime parses either an RFC3339 timestamp or a local YYYY-MM-DDTHH:MM[:SS] string.
