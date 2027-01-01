@@ -87,6 +87,7 @@ func run(dbPath string) error {
 	for {
 		switch e := w.Event().(type) {
 		case app.DestroyEvent:
+			u.save() // an open task editor is saved when the window closes
 			u.wake = func() {}
 			return e.Err
 		case app.Win32ViewEvent:
