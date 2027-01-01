@@ -213,6 +213,27 @@ func TestCloudSync(t *testing.T) {
 	expect(a, titles(c))
 }
 
+func TestAutoSync(t *testing.T) {
+	u := newTester(t).u
+	if u.syncDue(time.Hour) {
+		t.Fatal("sync attempted while disconnected")
+	}
+	u.cloud.on.Store(true)
+	if !u.syncDue(5*time.Minute) || u.syncDue(20*time.Second) {
+		t.Fatal("incorrect idle sync schedule")
+	}
+	if _, err := u.st.CreateTask(model.TaskInput{Title: "offline edit"}); err != nil {
+		t.Fatal(err)
+	}
+	if !u.syncDue(20 * time.Second) {
+		t.Fatal("new task did not trigger sync")
+	}
+	u.cloud.failed.Store(true)
+	if u.syncDue(time.Minute) || !u.syncDue(2*time.Minute) {
+		t.Fatal("incorrect retry schedule")
+	}
+}
+
 func TestCloudSettings(t *testing.T) {
 	x := newTester(t)
 	x.u.goTo(viewSettings, "")
@@ -223,7 +244,16 @@ func TestCloudSettings(t *testing.T) {
 	}
 	// No tables: ask first. Cancel forgets it.
 	const conn = "postgresql://u:hush@localhost:5432/db"
+	for _, status := range []string{"Connecting…", "Creating tables…", "Syncing…"} {
+		x.u.cloud.busy = status
+		x.frames()
+		if _, ok := x.find(status); !ok {
+			t.Fatalf("missing progress for %s", status)
+		}
+	}
+	x.u.goTo(viewHome, "")
 	x.u.cloudDone(conn, 0, errNoTables)
+	x.u.goTo(viewSettings, "")
 	x.frames()
 	if x.u.cloud.ask != conn || x.u.cloud.conn != "" {
 		t.Errorf("state = %+v", x.u.cloud.ask)

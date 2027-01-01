@@ -3,7 +3,7 @@
 ;   & "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" ..\build\windows\setup.iss
 ; After a change of the icon or the version in proa.json, run this first:
 ;   go run github.com/tc-hib/go-winres@v0.3.3 make --in ..\build\windows\proa.json --arch amd64
-#define Version "0.1.0"
+#define Version "0.1.1"
 
 [Setup]
 ; Never change AppId: Windows uses it to see a newer Setup as an update of the same app

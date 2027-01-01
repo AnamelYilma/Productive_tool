@@ -106,7 +106,7 @@ func cloudConfig(conn string) (*pgx.ConnConfig, error) {
 	}
 	cfg, err := pgx.ParseConfig(conn)
 	if err != nil {
-		return nil, userError("This connection string cannot be read. If the password has special characters like @ # / %, choose one with letters and numbers only.")
+		return nil, userError("This connection string cannot be read. URL-encode special characters in the password, such as @ (%40), # (%23), / (%2F) and % (%25).")
 	}
 	if cfg.Host != "localhost" && !net.ParseIP(cfg.Host).IsLoopback() {
 		cfg.Fallbacks = slices.DeleteFunc(cfg.Fallbacks, func(f *pgconn.FallbackConfig) bool { return f.TLSConfig == nil })
@@ -150,7 +150,7 @@ func explainCloud(err error, host string) error {
 	case errors.As(err, &pg):
 		return userError("The database refused: " + pg.Message)
 	case strings.HasPrefix(host, "db.") && strings.HasSuffix(host, ".supabase.co"):
-		return userError("Cannot reach this Supabase direct address. It needs IPv6 unless the project has the IPv4 add-on. In Supabase, choose Connect > Session pooler (port 5432) and copy that connection string.")
+		return userError("Cannot reach this Supabase direct address. For IPv4, open Connect > Direct and select Session pooler under Connection Method. Copy the entire URL, including the new username and host.")
 	case errors.As(err, &dns), errors.As(err, &network), errors.Is(err, context.DeadlineExceeded):
 		return userError("Cannot reach the database. Check your internet and the address.")
 	}

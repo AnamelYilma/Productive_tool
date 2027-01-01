@@ -7,8 +7,11 @@ import (
 	"sync/atomic"
 	"time"
 
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
+	"gioui.org/op/clip"
 	"gioui.org/widget"
+	"gioui.org/widget/material"
 )
 
 const cloudConnKey = "cloud_connection" // encrypted
@@ -26,6 +29,7 @@ type cloudState struct {
 
 func (u *ui) loadCloud() {
 	u.cloud.ed = line(0)
+	u.cloud.ed.Mask = '•'
 	raw, err := u.st.GetMeta(cloudConnKey)
 	if err != nil || raw == "" {
 		return
@@ -49,7 +53,7 @@ func (u *ui) connectCloud(conn string, create bool) {
 	}
 	c.busy = "Connecting…"
 	if create {
-		c.busy = "Creating the tables…"
+		c.busy = "Creating tables…"
 	} else if conn == c.conn {
 		c.busy = "Syncing…"
 	}
@@ -60,6 +64,9 @@ func (u *ui) connectCloud(conn string, create bool) {
 		var err error
 		if create {
 			err = createCloudTables(ctx, conn)
+			if err == nil {
+				u.later(func() { c.busy = "Syncing…" })
+			}
 		}
 		changed := 0
 		if err == nil {
@@ -109,21 +116,21 @@ func (u *ui) disconnectCloud() {
 	u.cloud.on.Store(false)
 }
 
+func (u *ui) syncDue(elapsed time.Duration) bool {
+	if !u.cloud.on.Load() {
+		return false
+	}
+	if u.cloud.failed.Load() {
+		return elapsed >= 2*time.Minute
+	}
+	return elapsed >= 5*time.Minute || unsynced(u.st.DBPath())
+}
+
 // keepSynced syncs at the start, soon after a change here, and now and then to get changes from other devices.
 func (u *ui) keepSynced() {
-	const often, seldom, afterFailure = 20 * time.Second, 5 * time.Minute, 2 * time.Minute
 	var last time.Time
-	for ; ; time.Sleep(often) {
-		wait := seldom
-		switch {
-		case !u.cloud.on.Load():
-			continue
-		case u.cloud.failed.Load():
-			wait = afterFailure
-		case time.Since(last) < seldom && unsynced(u.st.DBPath()):
-			wait = 0
-		}
-		if time.Since(last) < wait {
+	for ; ; time.Sleep(20 * time.Second) {
+		if !u.syncDue(time.Since(last)) {
 			continue
 		}
 		last = time.Now()
@@ -133,6 +140,16 @@ func (u *ui) keepSynced() {
 			}
 		})
 	}
+}
+
+func (u *ui) cloudProgress(gtx gc) dims {
+	return row(gtx, rigid(func(gtx gc) dims {
+		size := gtx.Dp(18)
+		gtx.Constraints = layout.Exact(image.Pt(size, size))
+		defer clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
+		semantic.LabelOp(u.cloud.busy).Add(gtx.Ops)
+		return material.LoaderStyle{Color: pal.accent}.Layout(gtx)
+	}), gapX(8), layout.Flexed(1, u.taskTitle(13, pal.text, u.cloud.busy, false, 0)))
 }
 
 func (u *ui) cloudCard(gtx gc) dims {
@@ -146,6 +163,8 @@ func (u *ui) cloudCard(gtx gc) dims {
 	}
 	var items []layout.FlexChild
 	switch {
+	case c.busy != "":
+		return column(gtx, rigid(u.cloudProgress), gapY(6), text("You can keep working while ProA finishes."))
 	case c.ask != "":
 		conn := c.ask
 		items = append(items,
@@ -158,10 +177,10 @@ func (u *ui) cloudCard(gtx gc) dims {
 	case c.conn != "":
 		last := "Not synced yet"
 		if at, err := time.Parse(time.RFC3339, u.info.LastSyncAt); err == nil {
-			last = "Last synced " + at.Local().Format("Jan 2, 3:04 PM")
+			last = "Last synced " + at.Local().Format("Jan 2, 3:04:05 PM")
 		}
 		items = append(items,
-			rigid(u.label(13.5, pal.text, "Connected to "+cloudHost(c.conn))), gapY(2), text(last+". Changes are sent by themselves."), gapY(12),
+			rigid(u.label(13.5, pal.text, "Database: "+cloudHost(c.conn))), gapY(2), text(last+". While ProA is open, it checks for local edits every 20 seconds and changes from other devices every 5 minutes."), gapY(12),
 			rigid(func(gtx gc) dims {
 				return row(gtx, button("cloud-sync", "sync", "Sync now", primary, func() { u.connectCloud(c.conn, false) }), gapX(10),
 					button("cloud-off", "", "Disconnect", secondary, u.disconnectCloud))
@@ -177,12 +196,14 @@ func (u *ui) cloudCard(gtx gc) dims {
 					return u.field(gtx, &c.ed, "postgresql://user:password@host:5432/postgres", 13, inputFrame())
 				})
 			}), gapY(6),
-			text("In Supabase, choose Connect > Session pooler (port 5432) for an IPv4 network. A Direct string also works if your network supports IPv6. Replace the password placeholder. The string is saved encrypted on this PC."), gapY(12),
+			text("Paste your PostgreSQL connection string. ProA saves it encrypted on this PC."), gapY(8),
+			rigid(u.bold(13, pal.text, "Using Supabase Free?")), gapY(4),
+			text("1. Open your project and choose Connect > Direct. Under Connection Method, select Session pooler. It works on IPv4 networks."), gapY(4),
+			text("2. Copy the full URL ending in .pooler.supabase.com:5432/postgres. Keep the username and project ID. Replace [YOUR-DATABASE-PASSWORD], including the brackets, before pasting."), gapY(4),
+			text("3. Click Connect. If prompted, choose Create tables to set up sync."), gapY(12),
 			rigid(func(gtx gc) dims { return row(gtx, button("cloud-connect", "", "Connect", primary, connect)) }))
 	}
-	if c.busy != "" {
-		items = append(items, gapY(10), text(c.busy))
-	} else if c.problem != "" {
+	if c.problem != "" {
 		items = append(items, gapY(10), rigid(u.taskTitle(12.5, pal.late, c.problem, false, 0)))
 	}
 	return column(gtx, items...)

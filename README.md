@@ -109,7 +109,7 @@ Soon I will build the mobile version in Kotlin too — fast, small, and easy to 
 | Interface | **TypeScript + Vite** | Lightweight and framework-free, so it loads fast and is easy to change. |
 | Local storage | **SQLite** (`modernc.org/sqlite`, pure Go) | A reliable single-file database with no C compiler and no external server. |
 | Ethiopian calendar | Custom Go + TypeScript conversion | Correct handling of leap years and Pagume; tested across many years. |
-| Cloud sync (planned) | **Supabase free tier** | Schema, row-level security, and GitHub Actions keep-alive and backup workflows are prepared. The app is offline-only today. |
+| Optional sync in ProA (Gio) | **PostgreSQL** | Connect your own database, including Supabase Free. The Wails version still works offline only. |
 | Android app (planned) | **Kotlin** | Fast, small, and native, matching the goals of the desktop app. |
 
 ## Build and Run
@@ -187,13 +187,27 @@ go run github.com/tc-hib/go-winres@v0.3.3 make --in build/windows/winres.json --
 └── build/windows/           # App icon resource files
 ```
 
+## ProA desktop sync (Gio)
+
+In Settings, paste a PostgreSQL URL under **Sync with your own database**. For Supabase Free, open **Connect → Direct** and select **Session pooler** under **Connection Method**. Copy the complete URI on port 5432. Replace the password placeholder including its brackets. URL-encode special characters in the password. Click **Connect**, then **Create tables** if prompted. Check for **Last synced** and use the same database on each device.
+
+The direct host normally requires IPv6. The Session pooler accepts IPv4 and assigns one database connection for the duration of each client session. Its username includes the project reference. Changing only the host can cause a login error.
+
+### Optional GitHub keep-alive for one project
+
+This workflow checks only the database configured by the repository owner. Desktop users never need to send their connection strings to the maintainer.
+
+1. In your own repository, open **Settings → Secrets and variables → Actions → New repository secret**. Set `SUPABASE_KEEPALIVE_URL` to the complete Session pooler URI. Prefer a dedicated login with only permission to connect. The check needs no access to task tables.
+2. With the workflow on the default branch, open **Actions → Supabase Keep-Alive → Run workflow**. Check that the query returns 1.
+3. The workflow runs `SELECT 1` every eight hours. This can reduce [inactivity pauses](https://supabase.com/docs/guides/platform/free-project-pausing) but cannot guarantee uptime. Restore an already paused project from the Supabase dashboard.
+
 ## Status and Roadmap
 
 **Working now (Windows v0.1):** calendar and task home, task list, today, custom lists, sub-tasks, repeating tasks, reminders, smart typing, Gregorian and Ethiopian calendars, drag to move and connect days, backup export and restore, light and dark themes, and keyboard shortcuts.
 
 **Planned next:**
 
-1. **Cloud sync with Supabase (free plan):** sign in and sync between devices. The schema, row-level security, and keep-alive/backup workflows are already in the repository, but the app does not send data to the cloud yet. **Save & Sync Now** currently only reports that setup is pending.
+1. **Wails cloud sync:** the Wails app still reports setup pending. ProA (Gio) supports PostgreSQL sync today.
 2. **Android app in Kotlin:** small, fast, and offering the same features and design.
 3. Everyday refinements.
 

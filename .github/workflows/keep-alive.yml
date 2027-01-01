@@ -1,30 +1,25 @@
 name: Supabase Keep-Alive
 
-# Pings the Supabase free-tier project every 3 days so it does not pause.
-# Required repository secrets:
-#   SUPABASE_URL       (e.g. https://xyzcompany.supabase.co)
-#   SUPABASE_ANON_KEY  (project anon public key)
-
 on:
   schedule:
-    - cron: "0 9 */3 * *"
+    - cron: "17 2,10,18 * * *"
   workflow_dispatch:
+
+permissions: {}
 
 jobs:
   ping:
     runs-on: ubuntu-latest
+    timeout-minutes: 3
     steps:
-      - name: Ping Supabase REST endpoint
+      - name: Check the Supabase database
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          POOLER_URL: ${{ secrets.SUPABASE_KEEPALIVE_URL }}
+          PGCONNECT_TIMEOUT: "15"
+          PGSSLMODE: require
         run: |
-          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
-            echo "Supabase secrets not configured yet. Skipping ping."
-            exit 0
+          if [[ -z "$POOLER_URL" ]]; then
+            echo "::error::Set SUPABASE_KEEPALIVE_URL to the Session pooler URI in repository Actions secrets."
+            exit 1
           fi
-          curl -sf \
-            -H "apikey: $SUPABASE_ANON_KEY" \
-            -H "Authorization: Bearer $SUPABASE_ANON_KEY" \
-            "$SUPABASE_URL/rest/v1/tasks?select=id&limit=1" > /dev/null
-          echo "Supabase keep-alive ping succeeded."
+          psql -X -w --dbname="$POOLER_URL" -v ON_ERROR_STOP=1 -c 'SELECT 1;'

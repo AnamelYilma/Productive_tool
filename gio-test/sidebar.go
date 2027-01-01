@@ -122,6 +122,18 @@ func (u *ui) sidebar(gtx gc) dims {
 				return u.sideList.List.Layout(gtx, len(items), func(gtx gc, i int) dims { return items[i](gtx) })
 			}),
 			rigid(func(gtx gc) dims {
+				if u.cloud.busy != "" {
+					return layout.Inset{Left: 8, Bottom: 10}.Layout(gtx, u.cloudProgress)
+				}
+				if u.cloud.ask != "" {
+					return u.label(12, pal.late, "Setup needs confirmation")(gtx)
+				}
+				if u.cloud.conn != "" && u.cloud.problem != "" {
+					return u.label(12, pal.late, "Sync failed · Retrying soon")(gtx)
+				}
+				return dims{}
+			}),
+			rigid(func(gtx gc) dims {
 				fill(gtx, pal.border, image.Rect(0, 0, gtx.Constraints.Max.X, max(1, gtx.Dp(1))), 0)
 				return dims{Size: image.Pt(gtx.Constraints.Max.X, gtx.Dp(10))}
 			}),

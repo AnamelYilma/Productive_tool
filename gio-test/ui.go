@@ -377,7 +377,6 @@ func (u *ui) goTo(view, listID string) {
 		u.focus = &u.searchEd
 	case viewSettings:
 		u.cloud.ed.SetText("")
-		u.cloud.ask = ""
 	}
 }
 
