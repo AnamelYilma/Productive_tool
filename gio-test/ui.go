@@ -421,6 +421,7 @@ func (u *ui) add(b *addBox, in model.TaskInput) bool {
 	}
 	b.ed.SetText("")
 	b.plain = false
+	u.say(toast{kind: "info", title: "Task added", detail: in.Title}, 4*time.Second)
 	return true
 }
 
