@@ -503,6 +503,8 @@ func (u *ui) escape(gtx gc) {
 		u.confirmDelete = false
 	case u.quickDay != "":
 		u.quickDay = ""
+	case u.view == viewHome && u.panel != "" && u.panelForm.open:
+		u.panelForm.open, u.focus = false, &u.panelAdd.ed
 	case u.details.open:
 		u.details.open, u.focus = false, &u.pageAdd.ed
 	default:
