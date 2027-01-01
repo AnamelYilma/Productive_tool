@@ -751,10 +751,11 @@ func (u *ui) quickAdd(gtx gc) dims {
 			u.focus = &b.ed
 			return
 		}
-		open, listID := f.open, f.listID
+		listID := f.listID
 		view, id := u.view, u.listID
 		u.goTo(view, id)
-		u.details.open, u.details.listID, u.focus = open, listID, &b.ed
+		// The details close, so the new task is not hidden under them
+		u.details.listID, u.focus = listID, &b.ed
 	}
 	if submitted(gtx, &b.ed) || f.open && submitted(gtx, &f.title) {
 		u.todo = append(u.todo, add)

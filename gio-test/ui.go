@@ -421,6 +421,7 @@ func (u *ui) add(b *addBox, in model.TaskInput) bool {
 	}
 	b.ed.SetText("")
 	b.plain = false
+	u.say(toast{kind: "info", title: "Task added", detail: in.Title}, 1500*time.Millisecond)
 	return true
 }
 
@@ -493,7 +494,7 @@ func (u *ui) escape(gtx gc) {
 	case u.menu != "":
 		u.closeMenu()
 	case u.form != nil:
-		u.form = nil
+		u.save()
 	case u.addingList:
 		u.addingList = false
 	case u.sideOpen:

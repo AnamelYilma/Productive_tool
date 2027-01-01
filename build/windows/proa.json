@@ -5,16 +5,16 @@
   "RT_VERSION": {
     "#1": {
       "0000": {
-        "fixed": { "file_version": "0.1.1.0", "product_version": "0.1.1.0" },
+        "fixed": { "file_version": "0.1.4.0", "product_version": "0.1.4.0" },
         "info": {
           "0409": {
             "CompanyName": "Anamel",
             "FileDescription": "ProA",
-            "FileVersion": "0.1.1",
+            "FileVersion": "0.1.4",
             "InternalName": "ProA",
             "OriginalFilename": "ProA.exe",
             "ProductName": "ProA",
-            "ProductVersion": "0.1.1"
+            "ProductVersion": "0.1.4"
           }
         }
       }
