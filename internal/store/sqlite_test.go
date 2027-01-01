@@ -451,7 +451,7 @@ func TestSearchRemindersSettingsAndExport(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetSettings defaults: %v", err)
 	}
-	if defaults.CalendarSystem != model.CalendarGregorian || !defaults.ShowSecondaryCalendar || defaults.WeekStartsOn != 1 || defaults.Theme != model.ThemeLight {
+	if defaults.CalendarSystem != model.CalendarGregorian || !defaults.ShowSecondaryCalendar || defaults.WeekStartsOn != 1 || defaults.Theme != model.ThemeDark {
 		t.Errorf("unexpected default settings: %+v", defaults)
 	}
 

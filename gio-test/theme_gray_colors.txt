@@ -1,0 +1,122 @@
+package main
+
+import (
+	"image/color"
+
+	"todo-calendar/internal/model"
+)
+
+func rgb(v uint32) color.NRGBA {
+	return color.NRGBA{R: uint8(v >> 16), G: uint8(v >> 8), B: uint8(v), A: 255}
+}
+
+// palette holds the colors. They are quiet on purpose: gray without a hue, no pure white, and green only on small things.
+// The colors before that are in theme_old_colors.txt.
+type palette struct {
+	bg          color.NRGBA
+	rail        color.NRGBA
+	surface     color.NRGBA
+	outside     color.NRGBA
+	elev        color.NRGBA
+	hover       color.NRGBA
+	border      color.NRGBA
+	strong      color.NRGBA
+	text        color.NRGBA
+	muted       color.NRGBA
+	faint       color.NRGBA
+	accent      color.NRGBA
+	accentHover color.NRGBA
+	soft        color.NRGBA
+	softHover   color.NRGBA
+	accentInk   color.NRGBA
+	rng         color.NRGBA
+	rngHover    color.NRGBA
+	rngBorder   color.NRGBA
+	rngInk      color.NRGBA
+	late        color.NRGBA
+	lateSoft    color.NRGBA
+	past        color.NRGBA // days gone by: a quiet red, for reading, unlike late, which warns
+	pastBorder  color.NRGBA
+	pastInk     color.NRGBA
+}
+
+var (
+	light = palette{
+		bg:          rgb(0xd6d6d6),
+		rail:        rgb(0xdcdcdc),
+		surface:     rgb(0xe6e6e6),
+		outside:     rgb(0xcfcfcf),
+		elev:        rgb(0xdcdcdc),
+		hover:       rgb(0xcecece),
+		border:      rgb(0xbcbcbc),
+		strong:      rgb(0x8a8a8a),
+		text:        rgb(0x1c1c1c),
+		muted:       rgb(0x454545),
+		faint:       rgb(0x585858),
+		accent:      rgb(0x2f5d4b),
+		accentHover: rgb(0x264d3e),
+		soft:        rgb(0xd4d4d4),
+		softHover:   rgb(0xc9c9c9),
+		accentInk:   rgb(0xececec),
+		rng:         rgb(0xd4d4d4),
+		rngHover:    rgb(0xc9c9c9),
+		rngBorder:   rgb(0x6f8f81),
+		rngInk:      rgb(0x1f2f28),
+		late:        rgb(0x98372a),
+		lateSoft:    rgb(0xddd0cd),
+		past:        rgb(0xdedada),
+		pastBorder:  rgb(0xc2b6b6),
+		pastInk:     rgb(0x664848),
+	}
+	dark = palette{
+		bg:          rgb(0x101010),
+		rail:        rgb(0x151515),
+		surface:     rgb(0x1b1b1b),
+		outside:     rgb(0x141414),
+		elev:        rgb(0x242424),
+		hover:       rgb(0x2c2c2c),
+		border:      rgb(0x2e2e2e),
+		strong:      rgb(0x4a4a4a),
+		text:        rgb(0xe0e0e0),
+		muted:       rgb(0xababab),
+		faint:       rgb(0x8f8f8f),
+		accent:      rgb(0x659480),
+		accentHover: rgb(0x709f8b),
+		soft:        rgb(0x242424),
+		softHover:   rgb(0x303030),
+		accentInk:   rgb(0x0d1210),
+		rng:         rgb(0x242424),
+		rngHover:    rgb(0x303030),
+		rngBorder:   rgb(0x45655a),
+		rngInk:      rgb(0xdadada),
+		late:        rgb(0xcf8a7d),
+		lateSoft:    rgb(0x2c2220),
+		past:        rgb(0x1f1c1c),
+		pastBorder:  rgb(0x3a3131),
+		pastInk:     rgb(0xb09c9c),
+	}
+	pal = light // the theme in use; only the window goroutine touches it
+)
+
+// Gio mixes see-through colors differently from a browser, which makes them too strong on dark backgrounds.
+// So they are mixed here, once, the way a browser does it.
+func init() {
+	for _, p := range []*palette{&light, &dark} {
+		for _, c := range []*color.NRGBA{&p.soft, &p.softHover, &p.lateSoft} {
+			mix := func(top, under uint8) uint8 { return uint8((int(top)*int(c.A) + int(under)*(255-int(c.A))) / 255) }
+			*c = color.NRGBA{R: mix(c.R, p.surface.R), G: mix(c.G, p.surface.G), B: mix(c.B, p.surface.B), A: 255}
+		}
+	}
+	pal = light
+}
+
+// priorityColor is brighter for what matters more. It has no hue of its own: green means planned, red means past or danger.
+func priorityColor(p string) color.NRGBA {
+	switch p {
+	case model.PriorityHigh:
+		return pal.text
+	case model.PriorityLow:
+		return pal.faint
+	}
+	return pal.muted
+}

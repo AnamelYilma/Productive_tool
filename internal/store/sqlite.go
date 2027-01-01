@@ -1035,7 +1035,7 @@ func (s *Store) GetSettings() (model.Settings, error) {
 		CalendarSystem:        model.CalendarGregorian,
 		ShowSecondaryCalendar: true,
 		WeekStartsOn:          1,
-		Theme:                 model.ThemeLight,
+		Theme:                 model.ThemeDark,
 	}
 
 	rows, err := s.db.Query(`SELECT key, value FROM settings`)
@@ -1219,7 +1219,7 @@ func (s *Store) ImportJSON(data []byte) (int, error) {
 		Lists    []model.List    `json:"lists"`
 	}
 	if err := json.Unmarshal(data, &backup); err != nil || backup.Version == "" || backup.Tasks == nil {
-		return 0, fmt.Errorf("this file is not a Todo Calendar backup")
+		return 0, fmt.Errorf("this file is not a backup of this app")
 	}
 
 	tx, err := s.db.Begin()
@@ -1518,10 +1518,21 @@ func nextOccurrenceDates(t *model.Task, today string) (string, string, error) {
 		return "", "", fmt.Errorf("parse start_date %q: %w", t.StartDate, err)
 	}
 
+	kind, days, err := model.RepeatDays(t.Recurrence)
+	if err != nil {
+		return "", "", err
+	}
 	day := recurDay(t)
 	var nextStart time.Time
 	for i := 1; ; i++ {
-		switch t.Recurrence {
+		if len(days) > 0 {
+			nextStart = start.AddDate(0, 0, i)
+			if model.RepeatsOn(kind, days, nextStart) && nextStart.Format("2006-01-02") >= today {
+				break
+			}
+			continue
+		}
+		switch kind {
 		case model.RecurrenceDaily:
 			nextStart = start.AddDate(0, 0, i)
 		case model.RecurrenceWeekly:
