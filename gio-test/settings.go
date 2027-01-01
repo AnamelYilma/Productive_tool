@@ -11,7 +11,7 @@ import (
 	"todo-calendar/internal/model"
 )
 
-const appVersion = "0.1.2"
+const appVersion = "0.1.3"
 
 func (u *ui) settingsPage(gtx gc) dims {
 	card := func(title, desc string, rows ...layout.Widget) layout.Widget {
