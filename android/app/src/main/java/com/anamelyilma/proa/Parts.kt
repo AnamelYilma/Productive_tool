@@ -30,6 +30,12 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -66,8 +72,8 @@ fun Body(text: String, modifier: Modifier = Modifier, color: Color = pal.text, w
     Text(text, modifier, color, 16.sp, fontWeight = weight, lineHeight = 22.sp, maxLines = lines, overflow = TextOverflow.Ellipsis)
 
 @Composable
-fun Small(text: String, modifier: Modifier = Modifier, color: Color = pal.muted, weight: FontWeight? = null) =
-    Text(text, modifier, color, 13.sp, fontWeight = weight, lineHeight = 18.sp)
+fun Small(text: String, modifier: Modifier = Modifier, color: Color = pal.muted, weight: FontWeight? = null, lines: Int = Int.MAX_VALUE) =
+    Text(text, modifier, color, 13.sp, fontWeight = weight, lineHeight = 18.sp, maxLines = lines, overflow = TextOverflow.Ellipsis)
 
 @Composable
 fun IconButton(icon: ImageVector, label: String, tint: Color = pal.muted, size: Int = 22, onClick: () -> Unit) =
@@ -149,10 +155,11 @@ fun Circle(done: Boolean, color: Color, label: String, size: Int = 22, height: I
 @Composable
 fun EditText(
     value: String, hint: String, modifier: Modifier = Modifier, style: TextStyle = TextStyle(fontSize = 16.sp, lineHeight = 22.sp),
-    oneLine: Boolean = true, lists: Boolean = false, onLeave: (() -> Unit)? = null, onSave: (String) -> Unit,
+    oneLine: Boolean = true, control: NoteControl? = null, wait: Long = 500, onLeave: (() -> Unit)? = null, onSave: (String) -> Unit,
 ) {
     var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
     val text = field.text
+    control?.let { c -> SideEffect { c.value = field; c.change = { edit -> field = edit(field) } } }
     var focused by remember { mutableStateOf(false) }
     val current by rememberUpdatedState(value)
     val save by rememberUpdatedState(onSave)
@@ -163,11 +170,11 @@ fun EditText(
     fun commit() { if (field.text.trim() != current) save(field.text) }
 
     LaunchedEffect(value) { if (!focused) field = TextFieldValue(value) }
-    LaunchedEffect(text) { delay(500); commit() }
+    LaunchedEffect(text) { delay(wait); commit() }
     DisposableEffect(Unit) { onDispose { commit() } }
 
     BasicTextField(
-        field, { new -> if (new.text.length <= 20_000) field = if (lists) continueList(field, new) else new },
+        field, { new -> if (new.text.length <= 20_000) field = if (control != null) typedNote(field, new) else new },
         modifier.focusRequester(requester).onFocusChanged {
             if (focused && !it.isFocused) { commit(); leave?.invoke() }
             focused = it.isFocused
@@ -177,7 +184,36 @@ fun EditText(
         keyboardActions = KeyboardActions(onDone = { manager.clearFocus() }),
         decorationBox = { inner -> Box { if (text.isEmpty()) Text(hint, color = pal.muted, style = style); inner() } },
     )
-    if (lists && focused) TextButton("• List") { field = toggleBullet(field) }
+}
+
+/** Lets the buttons above a note change its text. */
+class NoteControl {
+    var value by mutableStateOf(TextFieldValue())
+    var change: ((TextFieldValue) -> TextFieldValue) -> Unit = {}
+}
+
+/** A note with the list buttons of the desktop: bullets, numbers, and one level in or out (Tab on a keyboard). */
+@Composable
+fun NoteField(note: String, modifier: Modifier = Modifier, ground: Color = pal.surface, lines: Int = 5, wait: Long = 500, onSave: (String) -> Unit) = Column(modifier) {
+    val control = remember { NoteControl() }
+    val focus = remember { FocusRequester() }
+    @Composable
+    fun tool(icon: ImageVector, name: String, edit: (TextFieldValue) -> TextFieldValue) =
+        // Dim when it would change nothing, such as "in" on the first line
+        IconButton(icon, name, if (edit(control.value).text == control.value.text) pal.line else pal.text, 20) { focus.requestFocus(); control.change(edit) }
+    Row(Modifier.padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Note", Modifier.weight(1f).semantics { heading() }, pal.muted, 14.sp, fontWeight = FontWeight.Medium)
+        tool(Icons.List, "Bullets") { makeList(it, false) }
+        tool(Icons.Numbers, "Numbers") { makeList(it, true) }
+        tool(Icons.Out, "One level out") { shiftLines(it, true) }
+        tool(Icons.In, "One level in, under the line above") { shiftLines(it, false) }
+    }
+    EditText(
+        note, "Write a note",
+        Modifier.padding(horizontal = 12.dp).fillMaxWidth().clip(Round).background(ground).heightIn(min = (lines * 23).dp).padding(16.dp).focusRequester(focus)
+            .onPreviewKeyEvent { e -> (e.key == Key.Tab && e.type == KeyEventType.KeyDown).also { if (it) control.change { n -> shiftLines(n, e.isShiftPressed) } } },
+        TextStyle(fontSize = 16.sp, lineHeight = 23.sp), oneLine = false, control = control, wait = wait, onSave = onSave,
+    )
 }
 
 /** An empty line that adds something on Enter and stays open for the next one. */
@@ -228,6 +264,12 @@ private fun Title(text: String, done: Boolean, size: Int, onRename: (String) -> 
     )
 }
 
+/** The start of a note under its title, as on the desktop. */
+@Composable
+private fun NoteLine(note: String, done: Boolean) {
+    if (note.isNotEmpty() && !done) Small(remember(note) { note.take(200).split(Regex("\\s+")).joinToString(" ").trim() }, lines = 1)
+}
+
 /** A sub-task. A tap beside its words opens its own page with dates, reminder and note. */
 @Composable
 fun SubtaskRow(ui: Ui, task: Task, s: Subtask, color: Color, parent: Boolean = false) = Row(verticalAlignment = Alignment.CenterVertically) {
@@ -240,9 +282,10 @@ fun SubtaskRow(ui: Ui, task: Task, s: Subtask, color: Color, parent: Boolean = f
             Title(s.title, s.done, 15) { new -> Store.change<Unit> { editSubtask(s.id) { it.copy(title = new) } } }
             val late = s.isLate(ui.today)
             val facts = listOfNotNull(
-                "In ${task.title}".takeIf { parent }, planText(s.plan, ui.today).takeIf { s.startDate.isNotEmpty() && !s.done }, "Note".takeIf { s.note.isNotEmpty() },
+                "In ${task.title}".takeIf { parent }, planText(s.plan, ui.today).takeIf { s.startDate.isNotEmpty() && !s.done },
             )
             if (facts.isNotEmpty()) Small(facts.joinToString("  ·  "), color = if (late) pal.late else pal.muted)
+            NoteLine(s.note, s.done)
         }
         if (!s.done) parseReminder(s.reminderAt)?.let { Small(clock(it), Modifier.padding(horizontal = 8.dp)) }
     }
@@ -296,6 +339,7 @@ fun TaskRow(ui: Ui, task: Task, list: TaskList?, today: String, first: Boolean, 
                 ) {
                     Column(Modifier.weight(1f)) {
                         Title(task.title, task.done, 16) { new -> Store.change<Unit> { edit(task.id) { it.copy(title = new) } } }
+                        NoteLine(task.note, task.done)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             if (named && list != null) Small(list.name, color = color, weight = FontWeight.Medium)
                             if (!task.done && (showDay || late) && task.startDate.isNotEmpty()) Small(task.dateText(today), color = if (late) pal.late else pal.muted)
