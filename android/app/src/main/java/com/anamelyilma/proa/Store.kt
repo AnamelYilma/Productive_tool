@@ -98,6 +98,7 @@ object Prefs {
 
     var theme by mutableStateOf("system"); private set // light, dark, system
     var ethiopian by mutableStateOf(false); private set
+    var both by mutableStateOf(true); private set // the other calendar's dates too
     var weekStart by mutableStateOf(1); private set // 0 = Sunday, 1 = Monday
     var showSubtasks by mutableStateOf(true); private set
 
@@ -122,6 +123,7 @@ object Prefs {
         file = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
         theme = file.getString("theme", theme)!!
         ethiopian = file.getString("calendar_system", "") == "ethiopian"
+        both = file.getBoolean("show_secondary_calendar", both)
         weekStart = file.getInt("week_starts_on", weekStart)
         showSubtasks = file.getBoolean("show_subtasks", showSubtasks)
         sort = file.getString("sort", sort)!!
@@ -137,6 +139,7 @@ object Prefs {
 
     fun theme(v: String) { theme = v; file.edit().putString("theme", v).apply() }
     fun ethiopian(v: Boolean) { ethiopian = v; file.edit().putString("calendar_system", if (v) "ethiopian" else "gregorian").apply() }
+    fun both(v: Boolean) { both = v; file.edit().putBoolean("show_secondary_calendar", v).apply() }
     fun weekStart(v: Int) { weekStart = v; file.edit().putInt("week_starts_on", v).apply() }
     fun showSubtasks(v: Boolean) { showSubtasks = v; flipped = emptySet(); file.edit().putBoolean("show_subtasks", v).remove("flipped").apply() }
     fun alert(v: String) { alert = v; sound = ""; file.edit().putString("alert", v).remove("sound").apply() } // alarms have other sounds
@@ -150,7 +153,7 @@ object Prefs {
 
     /** As the desktop's Settings. */
     fun json(): JSONObject = JSONObject()
-        .put("calendar_system", if (ethiopian) "ethiopian" else "gregorian").put("show_secondary_calendar", true)
+        .put("calendar_system", if (ethiopian) "ethiopian" else "gregorian").put("show_secondary_calendar", both)
         .put("week_starts_on", weekStart).put("theme", theme)
         .put("supabase_url", "").put("supabase_anon_key", "").put("supabase_user_email", "")
 }
