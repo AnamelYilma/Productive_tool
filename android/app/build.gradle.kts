@@ -19,8 +19,9 @@ android {
         applicationId = "com.anamelyilma.proa"
         minSdk = 26
         targetSdk = 34
-        versionCode = 6
-        versionName = "0.6.0"
+        versionCode = 8
+        versionName = "0.7.0"
+        manifestPlaceholders["label"] = "ProA"
         testInstrumentationRunner = "com.anamelyilma.proa.DbCheck"
     }
     signingConfigs {
@@ -36,7 +37,10 @@ android {
         debug { applicationIdSuffix = ".debug" }
         release {
             // gradle -Pcopy: the same app beside the real one, for testing
-            if (project.hasProperty("copy")) applicationIdSuffix = ".copy"
+            if (project.hasProperty("copy")) {
+                applicationIdSuffix = ".copy"
+                manifestPlaceholders["label"] = "ProA TEST"
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
