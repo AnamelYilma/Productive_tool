@@ -188,19 +188,22 @@ func (u *ui) cloudCard(gtx gc) dims {
 	default:
 		connect := func() { u.connectCloud(c.ed.Text(), false) }
 		items = append(items,
+			rigid(u.bold(13, pal.text, "Using Supabase? Choose Session pooler")), gapY(4),
+			text("1. In your Supabase project, open Connect > Direct. Under Connection Method, select Session pooler."), gapY(4),
+			text("2. Copy the entire connection string. Look for .pooler.supabase.com and port 5432. Keep your project's username and host."), gapY(8),
+			rigid(u.bold(12, pal.muted, "Example only — copy yours from Supabase")), gapY(3),
+			rigid(u.taskTitle(12.5, pal.text, "postgresql://postgres.abcdefghijklmnopqrst:[YOUR-DATABASE-PASSWORD]@aws-0-us-east-1.pooler.supabase.com:5432/postgres", false, 0)), gapY(8),
+			text("3. Replace only [YOUR-DATABASE-PASSWORD], including both brackets, with your database password. Paste the full result below."), gapY(4),
+			text("4. Click Connect, then Create tables if asked. A Last synced time confirms it worked."), gapY(12),
 			rigid(func(gtx gc) dims {
 				if submitted(gtx, &c.ed) {
 					u.todo = append(u.todo, connect)
 				}
-				return u.named(gtx, "Connection string", func(gtx gc) dims {
-					return u.field(gtx, &c.ed, "postgresql://user:password@host:5432/postgres", 13, inputFrame())
+				return u.named(gtx, "PostgreSQL connection string", func(gtx gc) dims {
+					return u.field(gtx, &c.ed, "Paste the full postgresql:// URL here", 13, inputFrame())
 				})
 			}), gapY(6),
-			text("Paste your PostgreSQL connection string. ProA saves it encrypted on this PC."), gapY(8),
-			rigid(u.bold(13, pal.text, "Using Supabase Free?")), gapY(4),
-			text("1. Open your project and choose Connect > Direct. Under Connection Method, select Session pooler. It works on IPv4 networks."), gapY(4),
-			text("2. Copy the full URL ending in .pooler.supabase.com:5432/postgres. Keep the username and project ID. Replace [YOUR-DATABASE-PASSWORD], including the brackets, before pasting."), gapY(4),
-			text("3. Click Connect. If prompted, choose Create tables to set up sync."), gapY(12),
+			text("ProA hides the URL and saves it encrypted on this PC."), gapY(12),
 			rigid(func(gtx gc) dims { return row(gtx, button("cloud-connect", "", "Connect", primary, connect)) }))
 	}
 	if c.problem != "" {
