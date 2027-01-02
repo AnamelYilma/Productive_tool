@@ -1,0 +1,6 @@
+HSPLcom/anamelyilma/proa/**;->**(**)**
+HSPLandroidx/compose/**;->**(**)**
+HSPLandroidx/collection/**;->**(**)**
+HSPLkotlin/**;->**(**)**
+HSPLkotlinx/coroutines/**;->**(**)**
+Lcom/anamelyilma/proa/**;
