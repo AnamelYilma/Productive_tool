@@ -40,6 +40,8 @@ data class Month(val ethiopian: Boolean, val index: Int) {
     }
     val name: String get() = if (ethiopian) "${ETH_MONTHS[month - 1]} $year" else "${monthName(days.first())} $year"
 
+    val amharic: String get() = ETH_MONTHS_AM[month - 1]
+
     /** The months of the other calendar in it: "Tahsas, Tir 2019" */
     val other: String get() {
         val (a, b) = days.first() to days.last()
@@ -99,7 +101,7 @@ private fun MonthGrid(month: Month, today: LocalDate, big: Boolean, marks: (Loca
 private fun DayCell(day: LocalDate, ethiopian: Boolean, now: Boolean, chosen: Boolean, big: Boolean, marks: List<Color>, modifier: Modifier, onClick: () -> Unit) {
     val eth = day.toEthiopian()
     val ink = if (now) pal.onAccent else pal.text
-    val label = longDay(day) + ", " + ethDay(day) + if (marks.isEmpty()) "" else ", has tasks"
+    val label = (if (Prefs.both || !ethiopian) longDay(day) else "") + (if (Prefs.both) ", " else "") + (if (Prefs.both || ethiopian) ethDay(day) else "") + if (marks.isEmpty()) "" else ", has tasks"
     Column(
         modifier.fillMaxHeight().heightIn(min = if (big) 66.dp else 48.dp).padding(1.dp).clip(RoundedCornerShape(12.dp))
             .background(if (now) pal.accent else if (chosen) pal.line else Color.Transparent)
@@ -107,7 +109,7 @@ private fun DayCell(day: LocalDate, ethiopian: Boolean, now: Boolean, chosen: Bo
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text("${if (ethiopian) eth.day else day.dayOfMonth}", color = ink, fontSize = 17.sp, lineHeight = 21.sp, fontWeight = if (now) FontWeight.SemiBold else null)
-        Text("${if (ethiopian) day.dayOfMonth else eth.day}", color = if (now) pal.onAccent else pal.muted, fontSize = 12.sp, lineHeight = 15.sp)
+        if (Prefs.both) Text("${if (ethiopian) day.dayOfMonth else eth.day}", color = if (now) pal.onAccent else pal.muted, fontSize = 12.sp, lineHeight = 15.sp)
         if (marks.isNotEmpty()) Row(Modifier.padding(top = 5.dp), Arrangement.spacedBy(3.dp)) {
             for (c in marks.take(3)) Box(Modifier.size(6.dp).background(if (now) pal.onAccent else c, CircleShape))
         }
@@ -137,7 +139,7 @@ fun CalendarPage(ui: Ui, data: Data) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 180.dp)) {
         val today = ui.now.toLocalDate()
         MonthPager(today, today, true, { marks[it].orEmpty() }, null, { month, go, home ->
-            PageTitle(month.name, month.other) {
+            PageTitle(month.name, if (Prefs.both) month.other else if (month.ethiopian) month.amharic else "") {
                 IconButton(Icons.Search, "Search") { ui.open(Page.Search) }
                 IconButton(Icons.Settings, "Settings") { ui.open(Page.Settings) }
             }
@@ -158,12 +160,13 @@ fun Panel(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) = Di
 
 /** Picks a day in the user's calendar. The other one is always shown too. */
 @Composable
-fun DayPicker(now: String, today: LocalDate, clear: Boolean, onClose: () -> Unit, onPick: (String) -> Unit) = Panel(onClose) {
+fun DayPicker(now: String, today: LocalDate, clear: Boolean, onClose: () -> Unit, title: String = "", onRange: (() -> Unit)? = null, onPick: (String) -> Unit) = Panel(onClose) {
+    if (title.isNotEmpty()) Body(title, Modifier.padding(start = 20.dp, top = 4.dp, bottom = 4.dp), weight = FontWeight.Medium)
     fun pick(day: String) { onClose(); onPick(day) }
     MonthPager(parseDay(now) ?: today, today, false, { emptyList() }, parseDay(now), { month, go, _ ->
         Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(Icons.Left, "Month before") { go(-1) }
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) { Body(month.name, weight = FontWeight.Medium); Small(month.other) }
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) { Body(month.name, weight = FontWeight.Medium); if (Prefs.both) Small(month.other) }
             IconButton(Icons.Right, "Next month") { go(1) }
         }
     }) { pick(it.toString()) }
@@ -171,6 +174,7 @@ fun DayPicker(now: String, today: LocalDate, clear: Boolean, onClose: () -> Unit
         TextButton("Today") { pick(today.toString()) }
         TextButton("Tomorrow") { pick(today.plusDays(1).toString()) }
         Spacer(Modifier.weight(1f))
+        if (onRange != null) TextButton("Until…", onClick = onRange)
         if (clear) TextButton("No date") { pick("") }
     }
 }
