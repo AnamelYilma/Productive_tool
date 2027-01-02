@@ -50,11 +50,15 @@ fun AddSheet(ui: Ui, data: Data) {
     var every by remember { mutableIntStateOf(ASK_SETTINGS) }
     var priority by remember { mutableStateOf(MEDIUM) }
     var list by remember { mutableStateOf(ui.addList) }
+    var repeat by remember { mutableStateOf(NONE) }
+    var until by remember { mutableStateOf("") } // the last day of a range
+    var note by remember { mutableStateOf<String?>(null) } // null while its box is closed
+    var round by remember { mutableIntStateOf(0) } // goes up with each saved task, so that the next one starts with an empty note
     var plain by remember { mutableStateOf(false) } // the user wants the text as typed
     var added by remember { mutableStateOf("") }
     var open by remember { mutableStateOf("") } // the menu or dialog that is open
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    LaunchedEffect(open) { if (open.isEmpty()) focus.requestFocus() } // also back from a menu, which closes the keyboard
     var reminded by remember { mutableStateOf(false) }
     // Asked when the sheet closes: a question in between would catch the keys of the next task
     DisposableEffect(Unit) { onDispose { if (reminded) ui.reminderSet() } }
@@ -62,16 +66,20 @@ fun AddSheet(ui: Ui, data: Data) {
 
     val smart = remember(text, day, plain, ui.now) { if (plain) null else parseSmartDate(text, today, day, "%02d:%02d".format(ui.now.hour, ui.now.minute)) }
     val date = smart?.date ?: day
+    val end = until.takeIf { date.isNotEmpty() && it > date } ?: ""
     val remind = if (smart != null && smart.time.isNotEmpty()) smart.date + "T" + smart.time else reminder
 
     fun save() {
         val title = (smart?.title ?: text).trim()
         if (title.isEmpty()) return
-        val task = Task("", title, startDate = date, priority = priority, reminderAt = remind, listId = list ?: "", remindEvery = every)
+        val task = Task(
+            "", title, note ?: "", if (end.isEmpty()) SPECIFIC else RANGE, if (repeat == NONE) date else date.ifEmpty { today }, end, recurrence = repeat, priority = priority, reminderAt = remind, listId = list ?: "", remindEvery = every,
+        )
         Store.change<Unit> { add(task) }
+        focus.requestFocus() // from the note back to the title, so that the keyboard stays for the next task
         if (remind.isNotEmpty()) reminded = true
         added = "Added: $title" + if (date.isEmpty()) "" else ", " + shortDay(date, today).replaceFirstChar { if (it in "TY") it.lowercaseChar() else it }
-        text = ""; day = first; reminder = ""; every = ASK_SETTINGS; priority = MEDIUM; plain = false // the list stays, for several tasks in a row
+        text = ""; day = first; reminder = ""; every = ASK_SETTINGS; priority = MEDIUM; plain = false; repeat = NONE; until = ""; note = note?.let { "" }; round++ // the list stays, for several tasks in a row
     }
 
     Box(Modifier.fillMaxSize().background(Color(0x73000000)).pointerInput(Unit) { detectTapGestures { ui.adding = false } }.imePadding(), Alignment.BottomCenter) {
@@ -86,8 +94,16 @@ fun AddSheet(ui: Ui, data: Data) {
                 keyboardActions = KeyboardActions(onDone = { save() }),
                 decorationBox = { field -> Box { if (text.isEmpty()) Text("New task", color = pal.muted, fontSize = 18.sp, lineHeight = 24.sp); field() } },
             )
+            note?.let {
+                val mine = round
+                key(mine) {
+                    NoteField(it, Modifier.padding(top = 10.dp).heightIn(max = 240.dp).verticalScroll(rememberScrollState()), pal.bg, 3, wait = 0) { text -> if (mine == round && note != null) note = text }
+                }
+            }
             val time = parseReminder(remind)
-            val info = (if (date.isEmpty()) "No date" else shortDay(date, today)) + if (time == null) "" else ", " + clock(time)
+            val info = (if (date.isEmpty()) "No date" else shortDay(date, today) + if (end.isEmpty()) "" else " to " + shortDay(end, today)) +
+                (if (time == null) "" else ", " + clock(time)) + (if (repeat == NONE) "" else "  ·  " + repeatText(repeat)) +
+                (data.lists.find { it.id == list }?.let { "  ·  " + it.name } ?: "")
             if (smart != null) Row(
                 Modifier.padding(horizontal = 12.dp).clip(Round).clickable(onClickLabel = "Keep the text as typed") { plain = true }.padding(horizontal = 8.dp).heightIn(min = 44.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -107,12 +123,16 @@ fun AddSheet(ui: Ui, data: Data) {
                         for ((value, name) in priorities) DropdownMenuItem({ Body(name, weight = if (value == priority) FontWeight.SemiBold else null) }, { priority = value; open = "" })
                     }
                 }
+                Box {
+                    IconButton(Icons.Repeat, "Repeat", if (repeat == NONE) pal.muted else pal.accent) { open = "repeat" }
+                    DropdownMenu(open == "repeat", { open = "" }) {
+                        for ((value, name) in repeats) DropdownMenuItem({ Body(name, weight = if (value == repeat) FontWeight.SemiBold else null) }, { repeat = value; open = "" })
+                    }
+                }
+                IconButton(Icons.Note, "Note", if (note.isNullOrBlank()) pal.muted else pal.accent) { note = if (note == null) "" else if (note!!.isBlank()) null else note }
                 val chosen = data.lists.find { it.id == list }
                 Box(Modifier.weight(1f)) {
-                    Row(Modifier.clip(Round).clickable(role = Role.Button) { open = "list" }.padding(horizontal = 12.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.List, "List", Modifier.size(22.dp), pal.list(chosen))
-                        if (chosen != null) Small(chosen.name, Modifier.padding(start = 8.dp), pal.list(chosen), FontWeight.Medium)
-                    }
+                    IconButton(Icons.List, "List", pal.list(chosen)) { open = "list" }
                     ListMenu(open == "list", { open = "" }, data.lists, "No list") { list = it }
                 }
                 Box(Modifier.size(48.dp).clip(CircleShape).background(if (text.isBlank()) pal.line else pal.accent).clickable(role = Role.Button) { save() }, Alignment.Center) {
@@ -121,11 +141,12 @@ fun AddSheet(ui: Ui, data: Data) {
             }
         }
     }
-    if (open == "day") DayPicker(date, ui.now.toLocalDate(), true, { open = "" }) {
+    if (open == "day") DayPicker(date, ui.now.toLocalDate(), true, { open = "" }, onRange = if (date.isEmpty()) null else { { open = "until" } }) {
         if (smart != null) { text = smart.title; if (smart.time.isNotEmpty()) reminder = smart.date + "T" + smart.time }
         reminder = shiftReminder(reminder, date, it).ifEmpty { reminder }
         day = it
     }
+    if (open == "until") DayPicker(end.ifEmpty { date }, ui.now.toLocalDate(), false, { open = "" }, "Until which day?") { until = it }
     if (open == "reminder") ReminderDialog(remind, every, date, ui, { open = "" }) { picked, again ->
         if (smart != null) { text = smart.title; day = smart.date }
         reminder = picked
@@ -189,12 +210,7 @@ fun DetailsPage(ui: Ui, data: Data, id: String) {
             }
             GroupTitle(if (task.subtasks.isEmpty()) "Sub-tasks" else "Sub-tasks, ${task.subtasks.count { it.done }}/${task.subtasks.size}", modifier = Modifier.padding(top = 8.dp))
             Group { Subtasks(ui, task, color, false, Modifier.padding(horizontal = 4.dp)) }
-            GroupTitle("Note", modifier = Modifier.padding(top = 8.dp))
-            Group {
-                EditText(task.note, "Write a note", Modifier.fillMaxWidth().heightIn(min = 96.dp).padding(16.dp), TextStyle(fontSize = 16.sp, lineHeight = 23.sp), oneLine = false, lists = true) { text ->
-                    edit { it.copy(note = text) }
-                }
-            }
+            NoteField(task.note, Modifier.padding(top = 8.dp)) { text -> edit { it.copy(note = text) } }
         }
     }
 }
