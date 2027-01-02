@@ -20,6 +20,11 @@ fun ethDay(day: LocalDate): String = day.toEthiopian().let { "${ETH_MONTHS[it.mo
 /** "ታኅሣሥ 24, 2019" */
 fun ethDayAmharic(day: LocalDate): String = day.toEthiopian().let { "${ETH_MONTHS_AM[it.month - 1]} ${it.day}, ${it.year}" }
 
+/** The day in both calendars, or only in the chosen one. */
+fun fullDay(day: LocalDate): String = listOfNotNull(
+    longDay(day).takeIf { Prefs.both || !Prefs.ethiopian }, ethDayAmharic(day).takeIf { Prefs.both || Prefs.ethiopian },
+).joinToString("  ·  ")
+
 /** A short date in the calendar the user chose. */
 fun shortDay(iso: String, today: String): String {
     val day = parseDay(iso) ?: return "No date"
