@@ -108,7 +108,7 @@ fun HomePage(ui: Ui, data: Data) {
     LazyColumn(Modifier.fillMaxSize().dragToOrder(drag, if (ordered) groups.flatMap { g -> g.second.map { it.id } } else emptyList(), ordered), scroll, contentPadding = Room, userScrollEnabled = drag.id == null) {
         item("title") {
             val day = ui.now.toLocalDate()
-            PageTitle(if (ui.all) "All tasks" else "Today", "${longDay(day)}  ·  ${ethDayAmharic(day)}") { TopIcons(ui) }
+            PageTitle(if (ui.all) "All tasks" else "Today", fullDay(day)) { TopIcons(ui) }
         }
         item("switch") { Choices(listOf("Today", "All tasks"), if (ui.all) 1 else 0, Modifier.padding(horizontal = 12.dp)) { ui.all = it == 1 } }
         if (!ui.all && left + done.size > 0) item("progress") { Progress(done.size, left + done.size) }
@@ -188,7 +188,7 @@ fun DayPage(ui: Ui, data: Data, day: String) {
     Column {
         BackBar(ui)
         LazyColumn(Modifier.fillMaxSize(), contentPadding = Room) {
-            item("title") { PageTitle(longDay(date), "${ethDay(date)}  ·  ${ethDayAmharic(date)}") }
+            item("title") { PageTitle(if (Prefs.both || !Prefs.ethiopian) longDay(date) else ethDay(date), if (Prefs.both) "${ethDay(date)}  ·  ${ethDayAmharic(date)}" else if (Prefs.ethiopian) ethDayAmharic(date) else "${date.year}") }
             tasks(ui, tasks.filter { !it.done }, lists, tasks.any { it.dateType != SPECIFIC })
             val subtasks = data.tasks.filter { !it.done && !it.isOn(day) }.flatMap { t -> t.subtasks.filter { !it.done && it.isOn(day) }.map { Ring(t, it) } }
             subtasks(ui, subtasks, lists)
