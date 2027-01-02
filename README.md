@@ -16,7 +16,7 @@ I use Notion for notes only. For daily tasks, I tried other to-do apps, but they
 
 That is why I built it as a desktop app in Go. It is very fast, easy to use, and lightweight. It also shows the Ethiopian calendar, because that is how I think about my days.
 
-Soon I will build the mobile version in Kotlin too — fast, small, and easy to use.
+The Android version, written in Kotlin, is ready too — fast, small, and easy to use. See [ProA for Android](android/README.md).
 
 ## The Goals
 
@@ -110,7 +110,7 @@ Soon I will build the mobile version in Kotlin too — fast, small, and easy to 
 | Local storage | **SQLite** (`modernc.org/sqlite`, pure Go) | A reliable single-file database with no C compiler and no external server. |
 | Ethiopian calendar | Custom Go + TypeScript conversion | Correct handling of leap years and Pagume; tested across many years. |
 | Optional sync in ProA (Gio) | **PostgreSQL** | Connect your own database, including Supabase Free. The Wails version still works offline only. |
-| Android app (planned) | **Kotlin** | Fast, small, and native, matching the goals of the desktop app. |
+| Android app | **Kotlin + Jetpack Compose** | Fast, small (1.3 MB), and native, matching the goals of the desktop app. |
 
 ## Build and Run
 
@@ -182,6 +182,7 @@ go run github.com/tc-hib/go-winres@v0.3.3 make --in build/windows/winres.json --
 │   ├── reminder/            # Background reminder check (every 30 seconds)
 │   └── sync/                # Sync interface + offline Supabase placeholder
 ├── frontend/                # TypeScript + Vite interface (no runtime framework)
+├── android/                 # ProA for Android (Kotlin)
 ├── supabase/schema.sql      # Postgres schema + row-level security for future sync
 ├── .github/workflows/       # Supabase keep-alive + weekly backup workflows
 └── build/windows/           # App icon resource files
@@ -189,7 +190,17 @@ go run github.com/tc-hib/go-winres@v0.3.3 make --in build/windows/winres.json --
 
 ## ProA desktop sync (Gio)
 
-In Settings, paste a PostgreSQL URL under **Sync with your own database**. For Supabase Free, open **Connect → Direct** and select **Session pooler** under **Connection Method**. Copy the complete URI on port 5432. Replace the password placeholder including its brackets. URL-encode special characters in the password. Click **Connect**, then **Create tables** if prompted. Check for **Last synced** and use the same database on each device.
+Open **Settings → Sync with your own database** in ProA. You need a PostgreSQL connection string. If you use Supabase Free, follow these steps.
+
+1. In your Supabase project, open **Connect → Direct**. Under **Connection Method**, select **Session pooler**.
+2. Copy the entire connection string. Look for `.pooler.supabase.com` and port `5432`. Your project ID and host will differ from this example.
+
+   ```text
+   postgresql://postgres.abcdefghijklmnopqrst:[YOUR-DATABASE-PASSWORD]@aws-0-us-east-1.pooler.supabase.com:5432/postgres
+   ```
+
+3. In your own string, replace only `[YOUR-DATABASE-PASSWORD]`, including the brackets, with your database password. URL-encode special characters in the password (for example, `@` becomes `%40`). Keep the username, host and port exactly as copied.
+4. Paste the full URL into ProA. Click **Connect**, then **Create tables** if prompted. A **Last synced** time confirms the first sync succeeded. Use the same database on each device.
 
 The direct host normally requires IPv6. The Session pooler accepts IPv4 and assigns one database connection for the duration of each client session. Its username includes the project reference. Changing only the host can cause a login error.
 
@@ -208,8 +219,7 @@ This workflow checks only the database configured by the repository owner. Deskt
 **Planned next:**
 
 1. **Wails cloud sync:** the Wails app still reports setup pending. ProA (Gio) supports PostgreSQL sync today.
-2. **Android app in Kotlin:** small, fast, and offering the same features and design.
-3. Everyday refinements.
+2. Everyday refinements.
 
 The rule for every new feature stays the same: it must be genuinely useful and must not make the app slower, heavier, or harder to understand.
 
