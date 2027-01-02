@@ -85,13 +85,12 @@ fun SettingsPage(ui: Ui, data: Data) {
             Setting("Theme", listOf("Light", "Dark", "System"), themes.indexOf(Prefs.theme)) { Prefs.theme(themes[it]) }
             Setting("Calendar", listOf("Gregorian", "Ethiopian"), if (Prefs.ethiopian) 1 else 0) { Prefs.ethiopian(it == 1) }
             Setting("Week starts on", listOf("Sunday", "Monday"), Prefs.weekStart) { Prefs.weekStart(it) }
-            Row(
-                Modifier.padding(horizontal = 12.dp).padding(top = 16.dp).fillMaxWidth().clip(Round).background(pal.surface)
-                    .toggleable(Prefs.showSubtasks, role = Role.Switch) { Prefs.showSubtasks(it) }.padding(horizontal = 16.dp, vertical = 8.dp).heightIn(min = 48.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Body("Show sub-tasks in lists", Modifier.weight(1f))
-                Switch(Prefs.showSubtasks, null)
+            Box(Modifier.padding(top = 16.dp)) {
+                Group {
+                    Toggle("Show both calendars", Prefs.both, "The other calendar's dates too, in small") { Prefs.both(it) }
+                    Line(16)
+                    Toggle("Show sub-tasks in lists", Prefs.showSubtasks) { Prefs.showSubtasks(it) }
+                }
             }
 
             ReminderSettings(ui)
