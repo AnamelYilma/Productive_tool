@@ -97,8 +97,11 @@ class Ui(private val activity: MainActivity) {
     /** The list a new task goes to here, or null. */
     val addList: String? get() = (pages.lastOrNull() as? Page.OneList)?.id
 
-    fun open(page: Page) { if (pages.lastOrNull() != page) pages.add(page) }
-    fun back() { pages.removeLastOrNull() }
+    /** Ends typing. The pages behind an open one stay alive, and so would the cursor of a text that is being edited there. */
+    var leaveText: () -> Unit = {}
+
+    fun open(page: Page) { leaveText(); if (pages.lastOrNull() != page) pages.add(page) }
+    fun back() { leaveText(); pages.removeLastOrNull() }
     fun say(text: String, undo: (() -> Unit)? = null) { message = Message(text, undo) }
 
     /** "Yes, I remember", or later: ring again in so many minutes. */
@@ -198,9 +201,18 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Screen(ui: Ui) {
     val data by Store.data.collectAsState()
+    val typing = LocalFocusManager.current
+    SideEffect { ui.leaveText = { typing.clearFocus() } }
+    val keyboard = WindowInsets.isImeVisible
+    var wasOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(keyboard) { // closing the keyboard means that the typing is done, so the cursor goes too
+        if (wasOpen && !keyboard) typing.clearFocus()
+        wasOpen = keyboard
+    }
     LaunchedEffect(Unit) { Store.problems.collect { ui.say(it) } }
     LaunchedEffect(Unit) {
         while (true) { // the day changes at midnight, and reminders become missed
@@ -322,7 +334,7 @@ private fun BottomBar(ui: Ui, withTabs: Boolean) = Row(
     val size by animateFloatAsState(if (down) .9f else 1f, tween(90), label = "press")
     Box(
         Modifier.size(64.dp).graphicsLayer { scaleX = size; scaleY = size }.clip(CircleShape).background(pal.accent)
-            .clickable(press, ripple(), role = Role.Button) { ui.adding = true },
+            .clickable(press, ripple(), role = Role.Button) { ui.leaveText(); ui.adding = true },
         Alignment.Center,
     ) { Icon(Icons.Plus, "Add task", Modifier.size(28.dp), pal.onAccent) }
 }
