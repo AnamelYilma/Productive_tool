@@ -13,7 +13,7 @@
         android:name=".App"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
-        android:label="ProA"
+        android:label="${label}"
         android:supportsRtl="true"
         android:theme="@style/Theme.ProA">
         <!-- The screens adapt to these changes by themselves, so what is being typed stays -->
