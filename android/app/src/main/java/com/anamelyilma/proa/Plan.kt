@@ -69,7 +69,7 @@ fun PlanKinds(ui: Ui, plan: Plan, onChange: ((Plan) -> Plan) -> Unit) =
 fun PlanFields(ui: Ui, plan: Plan, canClear: Boolean, last: Boolean = false, onChange: ((Plan) -> Plan) -> Unit) {
     var open by remember { mutableStateOf("") }
     val today = ui.now.toLocalDate()
-    fun both(iso: String) = (parseDay(iso) ?: today).let { "${shortDay(iso, ui.today)}\n${if (Prefs.ethiopian) longDay(it) else ethDay(it)}" }
+    fun both(iso: String) = (parseDay(iso) ?: today).let { shortDay(iso, ui.today) + if (Prefs.both) "\n" + (if (Prefs.ethiopian) longDay(it) else ethDay(it)) else "" }
 
     Field(
         Icons.Calendar, pal.blue, when (plan.dateType) { RANGE -> "From"; DEADLINE -> "Due"; else -> "Date" },
@@ -220,12 +220,7 @@ fun SubtaskPage(ui: Ui, data: Data, page: Page.Sub) {
             Answer(ui, ring)
             PlanKinds(ui, s.plan) { change -> edit { it.with(change(it.plan)) } }
             Group { PlanFields(ui, s.plan, true, last = true) { change -> edit { it.with(change(it.plan)) } } }
-            GroupTitle("Note", modifier = Modifier.padding(top = 8.dp))
-            Group {
-                EditText(s.note, "Write a note", Modifier.fillMaxWidth().heightIn(min = 140.dp).padding(16.dp), TextStyle(fontSize = 16.sp, lineHeight = 23.sp), oneLine = false, lists = true) { text ->
-                    edit { it.copy(note = text) }
-                }
-            }
+            NoteField(s.note, Modifier.padding(top = 8.dp), lines = 7) { text -> edit { it.copy(note = text) } }
         }
     }
 }
